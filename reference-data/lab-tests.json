@@ -1,7 +1,5 @@
 {
-  "_comment": "À compléter. Valeurs de référence À VÉRIFIER.",
-  "tests": [
-    {"name": "HbA1c", "unit": "%", "refRange": "< 7.0 (cible individuelle)", "fasting": false, "frequency": "tous les 3 mois", "turnaround": "24 h", "source": ""},
-    {"name": "Glycémie à jeun", "unit": "g/L", "refRange": "0.70 – 1.10", "fasting": true, "frequency": "", "turnaround": "2 h", "source": ""}
-  ]
+  "_comment": "VIDE VOLONTAIREMENT (aucune valeur de référence n'est fournie par le Guide). Quand 'tests' est rempli, le labo peut préremplir unité/valeurs de référence. Ne saisir que des valeurs vérifiées, avec source.",
+  "_example_entry": {"name": "…", "unit": "…", "refRange": "…", "fasting": false, "frequency": "…", "turnaround": "…", "source": "obligatoire"},
+  "tests": []
 }

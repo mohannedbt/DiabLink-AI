@@ -1,50 +1,48 @@
-# Données médicales à collecter (pour la référente médicale)
+# DiabLink AI — Données à collecter (liste complète)
 
-## État après lecture du « Guide pratique du diabète » (déc. 2026)
-**Déjà couvert et intégré** (`reference-data/guide.json`, onglet *Guide* du patient, avec les renvois [1]–[15]) : règle 15-15 et seuil d'alerte 70 mg/dL, signes d'urgence, méthode de l'assiette, aliments à favoriser/limiter/éviter, repères médicaments, jours de maladie, activité physique 150–300 min/semaine, exemples de plats tunisiens (sans quantités).
-**Volontairement NON fourni par le Guide, donc à collecter** : (1) valeurs nutritionnelles des aliments tunisiens ; (2) cibles glycémiques par contexte et seuils au-delà de 70 mg/dL (54, 250, TIR, CV) ; (3) horaires/nombre de repas et Ramadan ; (4) valeurs de référence des analyses ; (5) labos réels ; (6) **protocoles nationaux tunisiens** — la source [15] précise qu'aucune recommandation nationale n'est attribuée sans document officiel : à chercher auprès de la STEDIAM / du ministère. Les liens [5]–[12], [14] du Guide n'ont pas d'URL : à compléter.
-⚠ Les fichiers `foods.tn.json`, `meal-guidelines.json` et `glucose-thresholds.json` sont **vides à dessein** : tout ce qui y est ajouté sera utilisé par l'app, donc ne saisir que du vérifié, avec source.
+**Pour :** la référente médicale (et l'équipe pour les données de terrain). **Objectif :** rendre l'application réaliste et défendable devant un jury médical.
 
-Objectif : rendre DiabLink AI réaliste. Pour chaque point, **citer la source** (OMS, IDF, ADA, Société tunisienne d'endocrinologie, table de composition des aliments ANSES-CIQUAL / INNTA Tunisie, etc.).
-Les fichiers à remplir sont dans `reference-data/` (format JSON ; chaque fichier contient un modèle d'entrée `_example_…` à copier). Ne saisir que des valeurs **vérifiées et sourcées**.
+## Règles d'or
+1. **Une source par donnée** (institution, document, page, date). Une donnée sans source ne doit pas entrer dans l'app.
+2. **Mieux vaut vide que faux.** Les fichiers `reference-data/*.json` sont volontairement **vides** : ce qu'on y met est utilisé tel quel par l'application (analyse IA des repas, repères affichés au patient, seuils d'alerte…).
+3. **Aucun conseil de dose / traitement / diagnostic** dans ce qu'on fournit. L'application est descriptive.
+4. **Données patients : uniquement fictives** pour la démo (Annexe A). Pour les labos/médecins réels : leur **accord écrit** avant d'utiliser leurs coordonnées.
 
-## 1. Repas : quand et combien manger  (priorité 1)
-Pour chaque profil (diabète type 1 / type 2 / gestationnel ; avec ou sans insuline) :
-- Nombre et horaires recommandés des repas et collations (ex : 3 repas + 1-2 collations), délai max entre deux repas.
-- Répartition des glucides par repas (g ou % de l'apport énergétique) ; apport glucidique journalier conseillé.
-- Horaires adaptés au **Ramadan** (jeûne, suhoor/iftar, hypoglycémie, quand rompre le jeûne) — très important pour la Tunisie.
-- Fenêtres de mesure de glycémie : à jeun, avant repas, 2 h après repas, au coucher ; fréquence selon le profil.
-→ fichier : `reference-data/meal-guidelines.json`
+## Ce qui est déjà couvert (Guide pratique du diabète, déc. 2026)
+Intégré dans `reference-data/guide.json` et dans l'onglet *Guide* (chaque phrase garde son renvoi [1]–[15]) : règle 15-15 et seuil d'alerte 70 mg/dL, signes d'urgence, méthode de l'assiette, aliments à favoriser/limiter/éviter, repères médicaments, jours de maladie, activité physique, exemples de plats tunisiens (sans quantités).
+**À faire sur ce guide :** (a) compléter les URL manquantes des sources [5]–[12] et [14] ; (b) faire valider le texte condensé par un médecin ; (c) ajouter l'arabe (voir §9).
 
-## 2. Aliments tunisiens courants  (priorité 1)
-Pour ~60-100 aliments/plats (couscous, pâtes, riz, pain/baguette, tabouna, brik, ojja, lablabi, makrouna, chakchouka, dattes, fruits de saison, makroudh, bambalouni, thé/boissons sucrées…) :
-- Glucides / 100 g, kcal / 100 g, protéines, lipides, fibres.
-- Index glycémique (faible <55, moyen 56-69, élevé ≥70) si connu.
-- Portion usuelle (g) et son équivalent en mesure ménagère (1 louche, 1 poignée…).
-- Aliments **recommandés / à limiter / à éviter** et alternatives.
-→ fichier : `reference-data/foods.tn.json`
+## Tableau de collecte
 
-## 3. Seuils et cibles glycémiques  (priorité 1)
-- Cibles mg/dL (ou g/L) : à jeun, avant repas, 2 h après repas, au coucher — par type de diabète, adulte / âgé / grossesse.
-- Définition hypoglycémie niveaux 1 / 2 / 3 (70 / 54 mg/dL), hyperglycémie, valeurs « à signaler au médecin ».
-- Temps dans la cible recommandé (TIR ≥ 70 %), CV ≤ 36 %.
-- Conversion g/L ↔ mg/dL ↔ mmol/L (le patient tunisien pense souvent en g/L : **faut-il afficher g/L ?**).
-→ fichier : `reference-data/glucose-thresholds.json`
+| # | Donnée à collecter | Où elle sert dans l'app | Fichier | Prio. |
+|--|------------------------------|--------------------|-------|--|
+| 1 | **Valeurs nutritionnelles des aliments tunisiens** (60–100 aliments/plats : couscous, pain, pâtes, riz, brik, ojja, lablabi, makrouna, chakchouka, dattes, fruits de saison, pâtisseries, boissons sucrées) : glucides, kcal, protéines, lipides, fibres pour 100 g, index glycémique si connu, portion usuelle en g et en mesure ménagère | Table de référence envoyée à l'IA qui analyse les photos de repas ; suggestions de saisie | `foods.tn.json` | **1** |
+| 2 | **Seuils et cibles glycémiques** par contexte (à jeun, avant repas, 2 h après repas, coucher) et par profil (adulte, âgé, grossesse, type 1/2) ; définition hypoglycémie niveau 2 (valeur), seuil d'hyperglycémie « à signaler », objectif de temps dans la cible, variabilité acceptable. *Le Guide ne donne que 70 mg/dL et précise que les seuils sont personnalisés.* | Alertes descriptives et indicateurs (aujourd'hui des valeurs par défaut codées en dur : 54, 250, CV 36 %, cible 70–180) | `glucose-thresholds.json` | **1** |
+| 3 | **Fréquence et moments de mesure** conseillés selon le profil (à jeun, avant/après repas, coucher), nombre de mesures par semaine | Rappels et message « peu de mesures » | `glucose-thresholds.json` | 2 |
+| 4 | **Repas : nombre, horaires, délai maximal entre repas, répartition des glucides** par profil — *si* une source valide existe (le Guide dit « individualiser ») | Carte « Repères : quand et combien manger » | `meal-guidelines.json` | 2 |
+| 5 | **Ramadan** : conduite du jeûne chez le patient diabétique (qui peut jeûner, quand rompre, adaptation de la surveillance, horaires suhoor/iftar) | Mode Ramadan (à développer) | `meal-guidelines.json` | **1** (Tunisie) |
+| 6 | **Analyses de laboratoire du suivi** : liste, fréquence (HbA1c, lipides, créatinine/DFG, microalbuminurie…), unités, valeurs de référence H/F, à jeun ou non, délai de résultat | Formulaire de prescription et préremplissage des résultats par le labo | `lab-tests.json` | 2 |
+| 7 | **Laboratoires réels** (3–5 par ville/gouvernorat, avec accord) : nom, adresse, coordonnées GPS, téléphone, jours/horaires, durée d'un prélèvement, capacité par créneau, prélèvement à domicile (oui/non) | Remplace les créneaux simulés ; recherche « près de moi » | `labs.tn.json` | 2 |
+| 8 | **Médecins** (généralistes/diabétologues, avec accord) en zones rurales : gouvernorat, adresse, GPS, téléphone, téléconsultation (oui/non) | Recherche « près de moi » | via compte admin | 2 |
+| 9 | **Numéros d'urgence** : confirmer SAMU 190, Protection civile 198, Police 197, Garde nationale 193 ; existe-t-il un numéro régional/gouvernorat plus pertinent ? | Écran Urgence | `emergency.json` | **1** (sécurité) |
+| 10 | **Messages de sécurité** : symptômes à proposer à la saisie (hypo/hyper), formulations autorisées et interdites pour l'IA, texte d'avertissement, quand écrire « contactez votre médecin / les secours » | Prompt IA, filtre de sécurité, écrans | `docs` + `server/ai.ts` | **1** |
+| 11 | **Protocoles tunisiens officiels** (STEDIAM, ministère de la Santé, INNTA) : existe-t-il des recommandations nationales sur le suivi/les objectifs ? *La source [15] du Guide précise qu'aucune n'est attribuée sans document officiel.* | Crédibilité ; alignement des seuils | références | 2 |
+| 12 | **Cadre légal** : protection des données de santé en Tunisie (loi organique 2004-63 et INPDP — *à vérifier*), consentement patient, hébergement des données, statut « dispositif médical » d'un outil d'IA | Texte de consentement, slide « conformité » | document | 2 |
+| 13 | **Textes en arabe** (et si possible dialecte simple) : guide, écran Urgence, règle 15-15, libellés des symptômes — relus par un médecin | Interface bilingue (à développer) | `guide.json` (champ `ar`) | 2 |
+| 14 | **Pharmacies de garde** par gouvernorat : source officielle et format des données | Fonction optionnelle | `pharmacies-garde.json` | 3 |
+| 15 | **Personas de démo** (2–3, dont un rural) : âge, type de diabète, habitudes de repas, horaires de mesure → pour générer des données **synthétiques** cohérentes | Seed de démonstration | `server/seed.ts` | 2 |
+| 16 | **Validation par un vrai médecin** : relecture du résumé IA (utile ? trompeur ? trop long ?) sur 5 cas fictifs ; retour écrit | Preuve pour le jury | document | **1** |
+| 17 | **Évaluation de l'analyse de repas** : 20 photos de plats tunisiens avec estimation de glucides par une diététicienne, pour comparer à l'IA | Mesure de précision à présenter honnêtement | tableur | 2 |
 
-## 4. Analyses de laboratoire  (priorité 2)
-- Liste des analyses du suivi du diabète et leur fréquence (HbA1c tous les 3 mois, bilan lipidique, créatinine/DFG, microalbuminurie, fond d'œil…).
-- Valeurs de référence (adulte H/F), unités, conditions (à jeun ?), délai habituel de résultat.
-→ fichier : `reference-data/lab-tests.json`
+## Format d'une entrée (exemple vide, à copier)
+Chaque fichier JSON contient un modèle `_example_entry` à copier ; remplir la liste (`foods`, `profiles`, `tests`, `labs`, `pharmacies`) et **toujours renseigner `source`**. Redémarrer le serveur après modification.
 
-## 5. Laboratoires réels (pour remplacer les disponibilités simulées)  (priorité 2)
-3-5 laboratoires d'une même ville : nom, adresse, jours/horaires d'ouverture, durée moyenne d'un prélèvement, capacité par créneau, analyses proposées, téléphone.
-→ fichier : `reference-data/labs.tn.json`
+## Livrables attendus de la référente
+- Fichiers JSON remplis (ou un tableur par thème que le développeur convertit).
+- Un document « Sources » listant chaque référence avec lien et date de consultation.
+- Une relecture signée (même informelle) du Guide intégré et des garde-fous de l'IA.
 
-## 6. Symptômes et messages de sécurité  (priorité 2)
-- Liste des symptômes à proposer à la saisie (hypo / hyper).
-- Formulations **autorisées** de l'IA (descriptif) et liste des **interdits** (diagnostic, dose, traitement).
-- Texte de l'avertissement légal / consentement patient (à faire relire).
-- Seuils pour lesquels l'app doit afficher « contactez votre médecin / les urgences ».
-
-## 7. Persona & validation (pour la soutenance)
-2-3 profils patients réalistes (âge, type, traitement, habitudes de repas) pour générer des données de démo **synthétiques** cohérentes ; 1-2 retours d'un vrai médecin ou diabétologue sur l'utilité du résumé IA.
+## Questions ouvertes à trancher avec elle
+- Afficher la glycémie en **g/L** par défaut pour le patient tunisien ? (l'app accepte déjà mg/dL, g/L, mmol/L)
+- Quels symptômes proposer par défaut ? Faut-il ajouter « activité physique récente » et « médicaments pris » à la saisie ?
+- À partir de quelle valeur le message « contactez votre médecin » doit-il apparaître, et avec quelle formulation ?

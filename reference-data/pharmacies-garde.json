@@ -1,0 +1,5 @@
+{
+  "_comment": "OPTIONNEL (fonction non encore développée). Pharmacies de garde par gouvernorat — source officielle à identifier (ex. ordre des pharmaciens).",
+  "_example_entry": {"governorate": "…", "name": "…", "address": "…", "phone": "…", "lat": 0, "lng": 0, "dutyDates": ["YYYY-MM-DD"], "source": "obligatoire"},
+  "pharmacies": []
+}

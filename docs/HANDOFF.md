@@ -1,45 +1,113 @@
-# Répartition du travail
+# DiabLink AI — Répartition du travail et tâches restantes
 
-**Fait (backend complet + 80 % du front, testé : `npm test` → 10/10)** : authentification et rôles, consentement patient↔médecin, glycémies + statistiques réelles (TIR, CV, GMI, tendances), repas avec analyse photo Gemini, résumé IA avec garde-fous, messagerie temps réel (SSE), prescription d'analyses → créneaux → rendez-vous → résultats, espaces **Patient** et **Médecin**, API complète pour Labo et Admin.
+## 1. Où en est-on
+**Terminé (testé : `npm test` → 15/15, `npm run lint` et `npm run build` passent)** : authentification et rôles, consentement patient↔médecin, glycémies + statistiques réelles, repas + analyse photo Gemini, résumé IA avec garde-fous, messagerie temps réel, prescription d'analyses → créneaux → rendez-vous → résultats, recherche de médecins/labos par distance, écran Urgence + alerte au médecin, saisie hors ligne + PWA, prélèvement à domicile, onglet Guide sourcé, espaces **Patient** et **Médecin**, **toute l'API** (44 routes) y compris pour Labo et Admin.
 
-**Reste à faire : 2 tâches UI simples (A et B) + 1 tâche de données (C)**. Aucune ne touche au backend : tout l'API est déjà prêt et typé (`src/lib/api.ts`, types dans `src/types/diablink.ts`).
+**Jamais vérifié (à faire en priorité, voir tâche D1)** : le front n'a été contrôlé que par compilation, build et rendu de la page d'accueil. Aucun parcours cliqué dans un vrai navigateur, aucun test sur téléphone, aucun appel Gemini réel (pas de clé), géolocalisation et hors-ligne non testés sur appareil.
 
-## Démarrage
+## 2. Rôles
+| Rôle | Qui | Responsabilité |
+|---|---|---|
+| **Lead** | vous | coordination, choix, démo, tâches « Lead » ci-dessous |
+| **Dév partenaire** | l'autre développeur | tâches UI A et B, puis le niveau 2 |
+| **Référente médicale** | la collègue médecin | tâche C : toutes les données (voir `MEDICAL_DATA_TO_COLLECT.md`) |
+
+## 3. Démarrage (10 min)
 ```bash
 npm install --legacy-peer-deps
-cp .env.example .env        # renseigner GEMINI_API_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
-npm run seed                # comptes démo (données fictives) : patient/doctor/lab@demo.diablink  – mdp Demo12345!
-npm run dev                 # http://localhost:3000
+cp .env.example .env          # GEMINI_API_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
+npm run seed                  # comptes de démo FICTIFS, mot de passe Demo12345!
+npm run dev                   # http://localhost:3000
+npm test && npm run lint      # doivent rester verts avant chaque commit
 ```
-Copiez le style de `DoctorWorkspace.tsx` / `LabRequestsPatient.tsx` ; composants prêts dans `components/ui.tsx` (`Card, Btn, Field, Badge, Modal, Empty, ErrorLine`).
+Comptes démo : `patient@`, `doctor@`, `doctor2@`, `lab@`, `doctor.kasserine@`, `doctor.sidibouzid@`, `lab.sidibouzid@demo.diablink`. L'admin est créé depuis `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
+Plan du dépôt : `server/` (API : `app.ts` routes, `db.ts` stockage, `stats.ts`, `ai.ts`, `labSlots.ts`, `geo.ts`), `src/components/` (écrans), `src/lib/api.ts` (client typé de toute l'API), `src/types/diablink.ts` (types partagés client/serveur), `reference-data/` (données médicales).
+Règles : composants de base dans `components/ui.tsx` ; ne jamais afficher de contenu médical à l'admin ; aucune phrase de diagnostic/dose ; un commit par tâche ; ajouter un test API si vous touchez au serveur.
 
-## Tâche A — Espace laboratoire : `src/components/LabWorkspace.tsx`
-Props : `{user, tab: 'demandes' | 'horaires', lastEvent}` (`lastEvent` change à chaque notification → rechargez la liste).
+## 4. Tableau des tâches
 
-**Onglet `demandes`** — `api.labRequests()` renvoie les demandes du labo (type `LabRequest`). Afficher une carte par demande (patient, analyses, à jeun, statut avec `STATUS_LABEL` importé de `LabRequestsPatient.tsx`) et selon `status` :
-| status | action UI | appel API |
+| Id | Tâche | Niveau | Pour | Effort estimé |
+|--|--------------------------|------|-------|-----|
+| A | Écran laboratoire | Facile (UI) | Dév partenaire | 3–4 h |
+| B | Écran administrateur | Facile (UI) | Dév partenaire | 2–3 h |
+| C | Collecte des données médicales | — | Référente | voir son document |
+| D1 | **Passe QA navigateur + correction des bugs** | Moyen | Dév partenaire + Lead | 3–5 h |
+| D2 | Brancher les données de la référente dans le code | Moyen | Dév partenaire | 2–3 h |
+| D3 | HbA1c/résultats labo intégrés au suivi (graphique) | Moyen | Dév partenaire | 2–3 h |
+| D4 | Rapport PDF imprimable pour le médecin | Moyen | Dév partenaire | 3 h |
+| D5 | Déploiement HTTPS avec disque persistant | Moyen | Lead | 2–4 h |
+| D6 | Évaluation de l'analyse de repas (20 photos) | Moyen | Lead + Référente | 2–3 h |
+| E1 | Proposition de consultation par le médecin (Annexe, étape 4) | Difficile | Lead (ou Claude) | 4–6 h |
+| E2 | Médicaments et activité déclarés à la saisie (Guide §10) | Moyen-difficile | Dév partenaire | 3–4 h |
+| E3 | Sécurité renforcée (photos protégées, journal d'accès, mot de passe oublié) | Difficile | Lead | 6–10 h |
+| E4 | Base de données SQL à la place du fichier JSON | Difficile | Dév partenaire | 6–10 h |
+| E5 | Interface arabe (RTL) | Difficile | Dév partenaire + Référente | 6–10 h |
+| E6 | Mode Ramadan | Difficile | Dév + Référente | 4–6 h (données d'abord) |
+| E7 | SMS/WhatsApp de secours (zones sans données) | Difficile, externe | Lead | dépend du prestataire |
+| E8 | Pharmacies de garde | Moyen, dépend des données | Dév + Référente | 3–4 h |
+
+Ordre conseillé : A, B → D1 → D2, D3, D4 → D5 → D6 → (E1, E3 si le temps) ; E4–E8 = feuille de route après le hackathon.
+
+## 5. Détail des tâches
+
+### A — Écran laboratoire : `src/components/LabWorkspace.tsx`
+Props : `{user, tab: 'demandes' | 'horaires', lastEvent}` (`lastEvent` change à chaque notification : recharger la liste). Il faudra aussi passer `onUserChange={setUser}` depuis `App.tsx` (comme pour le médecin).
+
+**Onglet `demandes`** — `api.labRequests()` → `LabRequest[]`. Une carte par demande (patient, analyses, à jeun, statut via `STATUS_LABEL` de `LabRequestsPatient.tsx`) :
+| statut | action UI | appel |
 |---|---|---|
-| `demandee` | choisir des créneaux libres (cases à cocher parmi `api.labSlots(user.id).slots`, groupés par jour) puis « Proposer » | `api.proposeSlots(id, startsISO[])` |
-| `creneaux_proposes` | afficher « en attente du patient » | — |
-| `rdv_demande` | bouton « Confirmer le rendez-vous » | `api.confirmAppointment(id)` |
-| `rdv_confirme` | formulaire résultats : une ligne par analyse (`test`, `value`, `unit`, `refRange`, `flag`: normal/bas/eleve) + note, bouton « Publier » | `api.publishResults(id, lignes, note)` |
-| `resultats_disponibles` | afficher avec `<ResultsTable r={r} />` | — |
-Bouton « Annuler » partout sauf terminé : `api.cancelLabRequest(id)`. Si `r.homeVisit` est renseigné, afficher en évidence « Prélèvement à domicile : <adresse> » (le patient l'a demandé). Afficher les erreurs avec `<ErrorLine>`.
-Astuce : pré-remplir les lignes de résultats à partir de `r.tests` ; si `/api/reference` fournit `labTests` (fichier de la référente), utiliser son `unit` et `refRange`.
+| `demandee` | cocher des créneaux libres (`api.labSlots(user.id).slots`, groupés par jour) puis « Proposer » | `api.proposeSlots(id, startsISO[])` |
+| `creneaux_proposes` | « en attente du patient » | — |
+| `rdv_demande` | « Confirmer le rendez-vous » | `api.confirmAppointment(id)` |
+| `rdv_confirme` | formulaire résultats : une ligne par analyse (`test`, `value`, `unit`, `refRange`, `flag` normal/bas/eleve) + note, « Publier » | `api.publishResults(id, lignes, note)` |
+| `resultats_disponibles` | `<ResultsTable r={r} />` | — |
+« Annuler » partout sauf terminé : `api.cancelLabRequest(id)`. **Si `r.homeVisit` est renseigné, afficher en évidence « Prélèvement à domicile : <adresse> ».** Erreurs avec `<ErrorLine>`.
+**Onglet `horaires`** — en haut `<ProfilePanel user onUserChange />` (déjà fait : gouvernorat, téléphone, position GPS, case domicile) ; dessous un formulaire sur `user.schedule` (`LabSchedule` : `openDays`, `opensAt`, `closesAt`, `slotMinutes` ∈ {5,10,15,20,30,60}, `capacity`) → `api.updateMe({schedule})` ; aperçu des créneaux libres `api.labSlots(user.id, 7)`.
 
-**Onglet `horaires`** — afficher en haut `<ProfilePanel user={user} onUserChange={…} />` (déjà fait : gouvernorat, téléphone, position GPS du labo, case « prélèvement à domicile ») — il faudra donc recevoir/propager `onUserChange` depuis `App.tsx` comme pour le médecin. Puis formulaire sur `user.schedule` (type `LabSchedule` : jours ouverts, `opensAt`, `closesAt`, `slotMinutes` ∈ {5,10,15,20,30,60}, `capacity`), enregistrement : `api.updateMe({schedule})`, puis recharger `user` (`api.me()`). Afficher sous le formulaire un aperçu des prochains créneaux libres (`api.labSlots(user.id, 7)`).
+### B — Écran administrateur : `src/components/AdminWorkspace.tsx`
+1. Cartes de chiffres : `api.adminOverview()`. L'admin ne voit **jamais** de contenu médical.
+2. Tableau des comptes : `api.adminUsers('doctor' | 'lab' | 'patient')` en onglets ; Suspendre/Réactiver `api.adminUpdateUser(id, {status})` ; réinitialiser le mot de passe `api.adminUpdateUser(id, {password})` (≥ 8 caractères).
+3. Formulaire « Créer un médecin / laboratoire » : `api.adminCreateUser({role, name, email, password, phone?, governorate?, lat?, lng?, teleconsult?, homeSampling?, specialty?, clinic?, address?, city?})`. Gouvernorats : `GOVERNORATES` (`types/diablink.ts`) ; bouton « ma position » : `locate()` (`lib/geo.ts`).
 
-## Tâche B — Espace admin : `src/components/AdminWorkspace.tsx`
-1. Cartes de chiffres : `api.adminOverview()` (patients, médecins, labos, mesures, repas, analyses, liens actifs). L'admin ne voit **jamais** de contenu médical — ne pas en afficher.
-2. Tableau des comptes : `api.adminUsers('doctor' | 'lab' | 'patient')` (onglets), colonne statut, bouton Suspendre / Réactiver : `api.adminUpdateUser(id, {status})`, bouton « Réinitialiser le mot de passe » : `api.adminUpdateUser(id, {password})` (≥ 8 caractères).
-3. Formulaire « Créer un médecin / laboratoire » : `api.adminCreateUser({role, name, email, password, phone?, governorate?, lat?, lng?, teleconsult? (médecin), homeSampling? (labo), specialty?, clinic?, address?, city?})`. Gouvernorats : `GOVERNORATES` dans `types/diablink.ts`. Un bouton « utiliser ma position » est disponible via `locate()` (`lib/geo.ts`).
+### D1 — Passe QA navigateur (la plus importante)
+Suivre le **script de démonstration** du rapport (section 14) en entier, sur ordinateur **et** sur téléphone (Chrome Android). Noter chaque défaut (écran, étape, attendu/obtenu), corriger les bloquants. Vérifier en plus : hors ligne (mode avion → saisir une mesure → réseau → synchronisée), géolocalisation (exige HTTPS hors `localhost`), refus de position, textes tronqués, boutons trop petits au pouce, contraste.
+*Critère :* le parcours complet se déroule sans erreur console ni écran blanc.
 
-## Tâche C — Données (référente médicale)
-Le contenu éducatif du Guide est déjà intégré (`guide.json`, onglet Guide). Reste à fournir ce que le Guide ne contient pas : voir le haut de `docs/MEDICAL_DATA_TO_COLLECT.md`.
-Remplir les fichiers de `reference-data/` en suivant `docs/MEDICAL_DATA_TO_COLLECT.md`. L'app les lit automatiquement (redémarrer le serveur) :
-- `foods.tn.json` → injecté dans l'analyse IA des repas (valeurs nutritionnelles de référence).
-- `meal-guidelines.json` → carte « Repères : quand et combien manger » dans l'onglet Repas du patient.
-- `lab-tests.json`, `glucose-thresholds.json`, `labs.tn.json` → servis par `GET /api/reference` (câblage des seuils/labos réels = amélioration optionnelle).
+### D2 — Brancher les données de la référente
+- `reference-data/glucose-thresholds.json` → `server/stats.ts` : remplacer les valeurs codées en dur (54, 250, CV 36 %, cible TIR, variation 20) par des paramètres lus via `reference()` ; si le fichier est vide, ne pas afficher les alertes concernées. Ajouter un test.
+- `reference-data/lab-tests.json` → préremplir unité/valeurs de référence dans le formulaire de résultats (tâche A).
+- `reference-data/labs.tn.json` / médecins réels → script `server/import-providers.ts` qui crée les comptes via la même logique que `POST /api/admin/users`.
+- `meal-guidelines.json` est déjà affiché (`MealGuidelines.tsx`) quand `profiles` n'est pas vide ; choisir le profil selon `user.profile.diabetesType`.
 
-## Critères d'acceptation A/B
-`npm run lint` et `npm test` passent ; parcours démo complet : médecin prescrit → labo propose → patient réserve → labo confirme → labo publie → patient et médecin voient les résultats.
+### D3 — Résultats labo dans le suivi (Annexe, étape 7 « intégrés au suivi »)
+Extraire des `LabRequest` (`status = resultats_disponibles`) les lignes dont `test` contient « HbA1c », convertir `value` en nombre, tracer la courbe dans l'onglet Suivi (patient) et la fiche patient (médecin) à côté du GMI estimé, avec la mention « HbA1c de laboratoire ≠ GMI estimé ». Pas de nouveau endpoint nécessaire (`api.labRequests(patientId)`).
+
+### D4 — Rapport PDF pour le médecin
+`jspdf` est déjà installé. Bouton « Exporter » sur la fiche patient : période, indicateurs, graphique, dernier résumé IA avec son avertissement, résultats d'analyses. En-tête : « Données déclarées par le patient — non validées ».
+
+### D5 — Déploiement
+Un serveur Node avec **disque persistant** (le stockage est `data/db.json` + `data/uploads/`) et **HTTPS** (indispensable : géolocalisation et service worker). Variables : `GEMINI_API_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `AUTH_SECRET`, `TZ=Africa/Tunis`, `NODE_ENV=production`, `DATA_DIR`. `npm run build && npm start`. **Sauvegarde régulière du dossier `data/`.** Ne pas déployer avec le mot de passe de démo ; ne pas y mettre de données réelles de patients.
+
+### D6 — Évaluer l'analyse de repas
+20 photos de plats tunisiens, estimation des glucides par la référente/diététicienne, comparaison avec l'IA : erreur moyenne et cas d'échec. À présenter honnêtement au jury (l'IA donne une estimation avec incertitude, pas une mesure).
+
+### E1 — Proposition de consultation (manque par rapport à l'Annexe)
+Aujourd'hui le médecin ne peut que répondre par message. À ajouter : entité `Consultation {patientId, doctorId, mode: 'cabinet' | 'teleconsult', proposedSlots, chosenSlot, status}`, routes calquées sur le flux laboratoire (`labSlots`/`propose`/`book`/`confirm`), horaires du médecin (comme `LabSchedule`), notifications, écran patient et médecin. S'inspirer de `server/labSlots.ts`.
+
+### E2 — Médicaments et activité déclarés (Guide §10)
+Ajouter à `GlucoseReading` : `activity?` (liste courte) et `medicationsTaken?` (déclaratif, **aucune** suggestion de dose, aucune alerte d'oubli automatique). Listes à valider par la référente.
+
+### E3 — Sécurité renforcée (Annexe : « protection renforcée des données »)
+(a) `/uploads` protégé par authentification et propriétaire (aujourd'hui noms aléatoires non authentifiés) ; (b) journal d'accès « quel médecin a consulté quel patient, quand », visible du patient ; (c) mot de passe oublié par email, vérification d'email ; (d) limitation de débit globale ; (e) expiration/révocation des jetons.
+
+### E4 — Base SQL
+`server/db.ts` est le seul module de persistance : conserver l'API de `db()`/`save()` côté routes ou migrer route par route vers SQLite/Postgres avec migrations ; reprendre les 15 tests comme filet de sécurité.
+
+### E5 — Arabe / RTL
+Extraire les textes en dictionnaire `fr`/`ar`, `dir="rtl"`, textes médicaux traduits **et relus** par la référente (le guide d'abord). Tailwind : utiliser `ms-*`/`me-*` (marges logiques).
+
+### E6 — Mode Ramadan · E7 — SMS · E8 — Pharmacies de garde
+Dépendent de données (référente) ou d'un prestataire externe ; ne pas démarrer avant d'avoir la source.
+
+## 6. Critères de fin communs
+`npm run lint`, `npm test`, `npm run build` verts ; parcours démo complet sans erreur ; aucune valeur médicale introduite sans source ; documentation mise à jour.
