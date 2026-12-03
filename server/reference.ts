@@ -3,6 +3,13 @@ import path from 'path';
 
 export const REF_DIR = process.env.REFERENCE_DIR || path.join(process.cwd(), 'reference-data');
 const DIR = REF_DIR;
+// On a persistent disk (REFERENCE_DIR), seed missing files from the repo defaults once; never overwrite imported data.
+if (process.env.REFERENCE_DIR) {
+  const defaults = path.join(process.cwd(), 'reference-data');
+  fs.mkdirSync(REF_DIR, {recursive: true});
+  if (fs.existsSync(defaults) && path.resolve(defaults) !== path.resolve(REF_DIR))
+    for (const f of fs.readdirSync(defaults)) if (!fs.existsSync(path.join(REF_DIR, f))) fs.copyFileSync(path.join(defaults, f), path.join(REF_DIR, f));
+}
 export const clearReferenceCache = () => cache.clear();
 const cache = new Map<string, unknown>();
 

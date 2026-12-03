@@ -135,6 +135,18 @@ const targets = (p: StoredUser) => [p.profile?.targetMin ?? 70, p.profile?.targe
 export function createApiApp() {
   const app = express();
   app.disable('x-powered-by');
+  if (process.env.NODE_ENV === 'production') {
+    app.set('trust proxy', 1); // behind the host's HTTPS proxy: real client IP for login throttling
+    app.use((req, res, next) => {
+      if (req.headers['x-forwarded-proto'] === 'http' && req.path !== '/api/health') return void res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+      res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('Referrer-Policy', 'same-origin');
+      res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self)');
+      next();
+    });
+  }
   app.use(express.json({limit: '2mb'}));
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');

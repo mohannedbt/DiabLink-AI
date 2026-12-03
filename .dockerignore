@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+android
+qa/out
+.git
+.env*
+docs/img
+*.log
