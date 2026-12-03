@@ -1,18 +1,16 @@
-# Render Blueprint: New → Blueprint → pick this repo. Needs a paid instance type (persistent disk).
+# FREE test deployment (no card, no disk): data is erased on every redeploy/restart and the service sleeps after
+# ~15 min idle. Fine for demos and testing, NOT for real users. Production with a disk: render.paid.yaml.
 services:
   - type: web
-    name: diablink-ai
+    name: diablink-ai-test
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /api/health
-    autoDeploy: true
-    disk:
-      name: diablink-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
+      - key: SEED_DEMO          # recreates the fictional demo accounts at each start
+        value: "1"
       - key: GEMINI_API_KEY
-        sync: false          # paste in the dashboard, never commit
+        sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
