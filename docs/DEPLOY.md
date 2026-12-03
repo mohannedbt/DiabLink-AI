@@ -28,3 +28,6 @@ Placer devant un proxy HTTPS (Caddy : `diablink.exemple.tn { reverse_proxy local
 - **Un seul serveur** : le stockage est un fichier JSON ; ne pas lancer plusieurs instances (migration SQL = tâche E4).
 - **Clé Gemini exposée dans une conversation ou un chat** : la révoquer et en créer une nouvelle.
 - **Limites connues avant un vrai pilote** : photos accessibles par lien non devinable (E3), pas de chiffrement au repos, pas de « mot de passe oublié ».
+
+## Test gratuit, sans carte bancaire
+`render.free.yaml` (instance *free*, sans disque) : New → Blueprint → *Blueprint file path* = `render.free.yaml`. Ou sans fichier : New → Web Service → dépôt → Runtime **Docker** → plan **Free**, puis variables `SEED_DEMO=1`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `GEMINI_API_KEY`, `AUTH_SECRET`. Les comptes de démonstration sont recréés à chaque démarrage (mot de passe `Demo12345!`). Limites : données **effacées** à chaque redéploiement ou redémarrage, mise en veille après ~15 min d'inactivité (premier chargement ≈ 1 min), jamais pour de vrais utilisateurs. Alternative sans compte : tunnel `cloudflared` depuis votre machine (voir plus haut).
