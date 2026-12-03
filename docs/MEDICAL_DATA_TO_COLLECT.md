@@ -6,7 +6,7 @@
 ⚠ Les fichiers `foods.tn.json`, `meal-guidelines.json` et `glucose-thresholds.json` sont **vides à dessein** : tout ce qui y est ajouté sera utilisé par l'app, donc ne saisir que du vérifié, avec source.
 
 Objectif : rendre DiabLink AI réaliste. Pour chaque point, **citer la source** (OMS, IDF, ADA, Société tunisienne d'endocrinologie, table de composition des aliments ANSES-CIQUAL / INNTA Tunisie, etc.).
-Les fichiers à remplir sont dans `reference-data/` (format JSON, exemples déjà présents). Les chiffres de ces fichiers sont des **exemples à vérifier**, pas des valeurs validées.
+Les fichiers à remplir sont dans `reference-data/` (format JSON ; chaque fichier contient un modèle d'entrée `_example_…` à copier). Ne saisir que des valeurs **vérifiées et sourcées**.
 
 ## 1. Repas : quand et combien manger  (priorité 1)
 Pour chaque profil (diabète type 1 / type 2 / gestationnel ; avec ou sans insuline) :
