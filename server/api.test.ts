@@ -85,10 +85,20 @@ test('doctor cannot read patient data without accepted link; consent flow works'
   assert.deepEqual([hidden.data.meals.length, hidden.data.restricted], [0, true]);
 });
 
+test('glucose units are converted to mg/dL and traced', async () => {
+  const g = await call('p1', 'POST', '/api/glucose', {value: 1.2, unit: 'g/L'});
+  assert.deepEqual([g.data.reading.value, g.data.reading.enteredUnit, g.data.reading.enteredValue], [120, 'g/L', 1.2]);
+  const m = await call('p1', 'POST', '/api/glucose', {value: 5.5, unit: 'mmol/L'});
+  assert.equal(m.data.reading.value, 99);
+  assert.equal((await call('p1', 'POST', '/api/glucose', {value: 1200, unit: 'g/L'})).status, 400);
+  const ref = await call('p1', 'GET', '/api/reference');
+  assert.ok(ref.data.guide.sections.some((s: any) => s.id === 'hypoglycemie'));
+});
+
 test('stats are computed from real readings', async () => {
   for (const v of [100, 150, 200, 60, 130, 170]) await call('p1', 'POST', '/api/glucose', {value: v, context: 'autre'});
   const {stats} = (await call('p1', 'GET', `/api/patients/${ids.p1}/stats?days=7`)).data;
-  assert.equal(stats.count, 7);
+  assert.equal(stats.count, 9); // 1 + 2 unit tests + 6
   assert.equal(stats.below70Count, 1);
   assert.ok(stats.gmi > 5 && stats.gmi < 8);
 });
@@ -99,6 +109,7 @@ test('AI summary falls back locally without key and never contains forbidden adv
   assert.equal(r.data.summary.engine, 'local');
   const {violatesSafety} = await import('./ai.ts');
   assert.equal(violatesSafety([r.data.summary.summary, ...r.data.summary.observations].join(' ')), false);
+  assert.equal(violatesSafety('Vous risquez une rétinopathie'), true);
   assert.equal(violatesSafety('Vous devriez augmenter votre dose d\'insuline'), true);
   assert.equal((await call('p1', 'POST', '/api/ai/meal-analysis')).status, 400);
 });
@@ -153,7 +164,7 @@ test('revoking a link cuts doctor access immediately', async () => {
 });
 
 test('admin sees counts only; suspended users are locked out', async () => {
-  assert.ok((await call('admin', 'GET', '/api/admin/overview')).data.readings >= 7);
+  assert.ok((await call('admin', 'GET', '/api/admin/overview')).data.readings >= 9);
   await call('admin', 'PATCH', `/api/admin/users/${ids.p2}`, {status: 'suspended'});
   assert.equal((await call('p2', 'GET', '/api/auth/me')).status, 401);
 });

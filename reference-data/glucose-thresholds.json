@@ -1,10 +1,6 @@
 {
-  "_comment": "À valider. mg/dL.",
-  "targets": [
-    {"profile": "adulte_type2", "a_jeun": [80, 130], "avant_repas": [80, 130], "apres_repas_2h": [0, 180], "coucher": [100, 140], "source": ""}
-  ],
-  "hypo": {"niveau1": 70, "niveau2": 54},
-  "hyperAlerte": 250,
-  "tirTargetPct": 70,
-  "cvTargetPct": 36
+  "_comment": "Le Guide ne fixe qu'un seuil d'alerte : 70 mg/dL (3,9 mmol/L) [2,5], et précise que les seuils doivent être personnalisés et validés par l'équipe soignante. Les autres seuils (54, 250, TIR, CV, cibles par contexte) sont à fournir et sourcer par la référente.",
+  "hypoAlert": {"mgdl": 70, "mmol": 3.9, "refs": [2, 5]},
+  "targets": [],
+  "other": {"level2Hypo": null, "hyperAlert": null, "tirTargetPct": null, "cvTargetPct": null}
 }

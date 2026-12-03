@@ -94,7 +94,7 @@ export const api = {
   setMealConsent: (id: string, shareMeals: boolean) => request<{link: CareLink}>(`/api/links/${id}/consent`, json('PATCH', {shareMeals})),
 
   // glucose / stats
-  addReading: (b: {value: number; context: GlucoseContext; measuredAt?: string; note?: string; symptoms?: string[]}) =>
+  addReading: (b: {value: number; unit?: 'mg/dL' | 'g/L' | 'mmol/L'; context: GlucoseContext; measuredAt?: string; note?: string; symptoms?: string[]}) =>
     request<{reading: GlucoseReading}>('/api/glucose', json('POST', b)),
   deleteReading: (id: string) => request<{ok: boolean}>(`/api/glucose/${id}`, json('DELETE')),
   readings: (pid: string, days = 30) => request<{readings: GlucoseReading[]}>(`/api/patients/${pid}/glucose?days=${days}`),

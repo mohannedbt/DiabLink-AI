@@ -29,6 +29,7 @@ const FORBIDDEN = [
   /\bvous (êtes|etes|avez) (diabétique|en hypoglyc|en hyperglyc|en acidocétose)/i,
   /\bappelez (le )?(15|18|190|samu)/i,
   /\bdiagnostic de\b/i,
+  /\b(risque|risquez|vous risquez)\b[^.]{0,40}\b(complication|rétinopathie|néphropathie|neuropathie|amputation)/i,
 ];
 export const violatesSafety = (text: string) => FORBIDDEN.some((re) => re.test(text));
 
@@ -36,6 +37,7 @@ const SUMMARY_SYSTEM = `Tu es l'assistant de synthèse de DiabLink AI, une plate
 Tu rédiges en français un compte rendu DESCRIPTIF des données fournies, destiné au patient et à son médecin.
 RÈGLES ABSOLUES :
 - Ne pose JAMAIS de diagnostic, ne qualifie pas une situation d'urgence, ne recommande ni ne modifie aucun traitement, dose ou médicament.
+- Ne prédis aucune complication et ne qualifie aucun risque futur (rétinopathie, néphropathie, etc.).
 - N'invente aucun chiffre : utilise uniquement les statistiques fournies.
 - Reste factuel (« la moyenne est de… », « on observe… ») et signale les variations à examiner avec le médecin.
 - Dans "questionsForDoctor", formule des questions que le patient pourrait poser, pas des conseils.

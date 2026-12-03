@@ -1,0 +1,69 @@
+{
+  "_comment": "Source : « Guide pratique du diabète — références au niveau de chaque information » (décembre 2026). Texte condensé ; [n] renvoie à refs. Ne pas modifier sans valider avec la référente médicale.",
+  "disclaimer": "Document éducatif. Il ne remplace pas une consultation, une ordonnance ou un plan personnalisé. Ne jamais commencer, arrêter ou modifier une dose sur la base de ce guide.",
+  "sections": [
+    {"id": "hypoglycemie", "title": "Hypoglycémie : reconnaître et agir", "urgent": true, "items": [
+      {"text": "Une glycémie inférieure à 70 mg/dL (3,9 mmol/L) est un seuil d'alerte couramment utilisé. Symptômes possibles : tremblements, sueurs, faim, palpitations, vertiges, irritabilité, confusion ou troubles visuels. Certaines personnes ont peu de symptômes.", "refs": [2, 5]},
+      {"text": "Si la personne est consciente et peut avaler : règle 15-15. Prendre 15 g de glucides à action rapide, attendre 15 minutes, mesurer à nouveau si possible ; si la glycémie reste basse, reprendre 15 g et recontrôler. Exemples : comprimés de glucose selon l'étiquette ou environ 150 mL de boisson sucrée non light.", "refs": [5, 6]},
+      {"text": "Si la personne est inconsciente, convulse ou ne peut pas avaler : ne rien donner par la bouche. Un proche formé peut administrer le glucagon s'il est disponible ; appeler immédiatement les secours.", "refs": [2, 5]}
+    ]},
+    {"id": "hyperglycemie", "title": "Hyperglycémie et urgences", "urgent": true, "items": [
+      {"text": "Signes possibles : soif intense, urines fréquentes, fatigue, vision floue, parfois perte de poids. Une glycémie élevée peut aussi être peu symptomatique.", "refs": [1, 2]},
+      {"text": "Refaire la mesure si le résultat semble inattendu, après lavage et séchage des mains. Boire de l'eau si possible et sans restriction hydrique ; contacter l'équipe si les valeurs restent élevées.", "refs": [2, 10]},
+      {"text": "Ne pas ajouter une dose d'insuline ou de médicament sans schéma de correction prescrit.", "refs": [2]},
+      {"text": "Vomissements, douleurs abdominales, respiration profonde/rapide, haleine fruitée, somnolence ou confusion peuvent signaler une acidocétose : urgence médicale. Une déshydratation importante avec confusion (diabète de type 2) peut signaler un état hyperosmolaire. Ne pas attendre une réponse de l'application.", "refs": [2, 10]}
+    ]},
+    {"id": "signes", "title": "Autres signes à ne pas négliger", "urgent": true, "items": [
+      {"text": "Plaie, ampoule, rougeur, chaleur, gonflement ou écoulement au pied : ne pas couper ni percer, demander rapidement un avis médical ; urgence si infection qui s'étend, fièvre ou noircissement.", "refs": [2, 13]},
+      {"text": "Perte soudaine de vision ou trouble visuel brutal : évaluation urgente.", "refs": [2]},
+      {"text": "Douleur thoracique, essoufflement soudain, faiblesse d'un côté ou trouble de la parole : urgence immédiate, appeler les secours locaux. Ne pas attendre l'application.", "refs": [2, 14]},
+      {"text": "Fourmillements, brûlures ou perte de sensibilité des pieds : en parler au médecin.", "refs": [2, 13]}
+    ]},
+    {"id": "alimentation", "title": "Alimentation : quoi manger ?", "items": [
+      {"text": "Il n'existe pas de régime unique. Le plan alimentaire tient compte du traitement, des habitudes culturelles, des préférences, du budget, des objectifs et des autres maladies.", "refs": [2, 3]},
+      {"text": "Repère visuel de l'assiette : environ la moitié en légumes non féculents, un quart en protéines, un quart en féculents. Outil pédagogique, pas une prescription de portions.", "refs": [4]},
+      {"text": "Privilégier légumes variés, légumineuses, fruits entiers en portions adaptées, céréales complètes, poisson, œufs, protéines maigres, noix non salées.", "refs": [2, 3, 4]},
+      {"text": "Préférer l'eau et les boissons non sucrées aux sodas et jus ; le fruit entier au jus. Choisir des aliments riches en fibres. Privilégier les graisses insaturées (huile d'olive, noix, poisson) ; limiter graisses saturées et trans, et le sel.", "refs": [2, 3, 4]},
+      {"text": "Exemples tunisiens à adapter : couscous avec portion de semoule maîtrisée, beaucoup de légumes et une source de protéines ; lablabi avec quantité de pain contrôlée ; ojja riche en légumes et œufs avec huile mesurée ; salade méchouia en surveillant huile, sel et pain. Les portions sont à définir avec un professionnel.", "refs": [3, 4]},
+      {"text": "Les glucides ne doivent pas être supprimés automatiquement : leur quantité et leur répartition influencent la glycémie. L'alcool peut favoriser une hypoglycémie, parfois retardée : en parler au médecin et éviter de boire à jeun.", "refs": [2, 3, 5, 6]}
+    ]},
+    {"id": "limiter", "title": "À favoriser / limiter / éviter", "items": [
+      {"text": "À favoriser : légumes, légumineuses, fruits entiers, céréales complètes, poisson, œufs, volaille, yaourt nature, noix non salées.", "refs": [2, 3, 4]},
+      {"text": "À limiter selon les portions : pain blanc, riz blanc, pâtes raffinées, grandes portions de semoule/pommes de terre, pâtisseries, biscuits, dattes et fruits secs en grande quantité.", "refs": [3, 4]},
+      {"text": "À éviter comme habitudes : sodas et boissons sucrées, jus sucrés, consommation fréquente de bonbons et desserts très sucrés.", "refs": [3, 4]}
+    ]},
+    {"id": "medicaments", "title": "Médicaments : repères (à confirmer sur l'ordonnance)", "items": [
+      {"text": "Il est impossible de donner un horaire universel : suivre l'ordonnance et la notice du produit exact.", "refs": [2, 7]},
+      {"text": "Metformine : généralement avec ou juste après les repas pour limiter les effets digestifs ; la fréquence dépend de la formulation.", "refs": [7]},
+      {"text": "Gliclazide : prise liée aux repas selon la notice ; retarder ou sauter un repas peut augmenter le risque d'hypoglycémie.", "refs": [8]},
+      {"text": "Insuline : le moment dépend du type et du schéma prescrit ; demander un plan écrit au diabétologue.", "refs": [2]},
+      {"text": "Inhibiteurs SGLT2 : risque rare mais grave d'acidocétose, parfois sans hyperglycémie majeure ; demander les consignes en cas de maladie, jeûne ou chirurgie.", "refs": [2, 9]},
+      {"text": "Dose oubliée : lire la notice ou contacter le pharmacien ; ne pas doubler la dose sauf consigne explicite.", "refs": [7, 8]}
+    ]},
+    {"id": "maladie", "title": "Jours de maladie", "items": [
+      {"text": "En cas de fièvre, vomissements, diarrhée ou incapacité à boire/manger, demander rapidement les consignes « jours de maladie » au médecin. Ne jamais arrêter l'insuline basale dans le diabète de type 1 sans avis médical urgent.", "refs": [2, 9, 10]}
+    ]},
+    {"id": "hygiene", "title": "Hygiène de vie", "items": [
+      {"text": "Activité physique : viser progressivement 150 à 300 minutes d'activité aérobie modérée par semaine, selon les capacités ; demander conseil en cas de complications.", "refs": [11, 12]},
+      {"text": "Sport et glycémie : risque d'hypoglycémie pendant ou après l'exercice avec insuline ou certains médicaments ; garder du sucre rapide à portée de main si risque.", "refs": [2, 5]},
+      {"text": "Tabac : augmente le risque cardiovasculaire ; demander un accompagnement au sevrage. Pieds : inspection régulière, chaussures adaptées, signaler toute plaie. Signaler sommeil, détresse psychologique ou difficultés d'observance.", "refs": [2, 13]}
+    ]}
+  ],
+  "refs": {
+    "1": {"label": "OMS — Diabetes, fact sheet", "url": "https://www.who.int/news-room/fact-sheets/detail/diabetes"},
+    "2": {"label": "ADA — Standards of Care in Diabetes", "url": "https://diabetesjournals.org/care/issue"},
+    "3": {"label": "Evert AB et al., ADA — Nutrition Therapy for Adults With Diabetes or Prediabetes, Diabetes Care 2019", "url": "https://doi.org/10.2337/dci19-0014"},
+    "4": {"label": "CDC — Diabetes Meal Planning / Plate Method", "url": "https://www.cdc.gov/diabetes/healthy-eating/index.html"},
+    "5": {"label": "NIDDK — Low Blood Glucose (Hypoglycemia)", "url": ""},
+    "6": {"label": "CDC — Diabetes and Low Blood Sugar (règle 15-15)", "url": ""},
+    "7": {"label": "NHS — Metformin / médicaments du diabète de type 2", "url": ""},
+    "8": {"label": "NHS — Gliclazide: how and when to take it", "url": ""},
+    "9": {"label": "FDA — Acidocétose et inhibiteurs SGLT2", "url": ""},
+    "10": {"label": "NHS — Diabetes and being ill (sick-day rules)", "url": ""},
+    "11": {"label": "OMS — Guidelines on Physical Activity and Sedentary Behaviour (2020)", "url": ""},
+    "12": {"label": "ADA Standards of Care — Physical Activity (voir [2])", "url": ""},
+    "13": {"label": "IWGDF — Practical Guidelines, diabetes-related foot disease", "url": "https://iwgdfguidelines.org/"},
+    "14": {"label": "OMS — signes d'alerte cardiovasculaires / AVC", "url": ""},
+    "15": {"label": "Tunisie : santetunisie.rns.tn, insp.tn — portails institutionnels ; aucune recommandation nationale spécifique n'est attribuée sans document officiel (vérifier STEDIAM / ministère)", "url": ""}
+  }
+}

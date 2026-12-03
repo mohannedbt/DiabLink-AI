@@ -1,5 +1,10 @@
 # Données médicales à collecter (pour la référente médicale)
 
+## État après lecture du « Guide pratique du diabète » (déc. 2026)
+**Déjà couvert et intégré** (`reference-data/guide.json`, onglet *Guide* du patient, avec les renvois [1]–[15]) : règle 15-15 et seuil d'alerte 70 mg/dL, signes d'urgence, méthode de l'assiette, aliments à favoriser/limiter/éviter, repères médicaments, jours de maladie, activité physique 150–300 min/semaine, exemples de plats tunisiens (sans quantités).
+**Volontairement NON fourni par le Guide, donc à collecter** : (1) valeurs nutritionnelles des aliments tunisiens ; (2) cibles glycémiques par contexte et seuils au-delà de 70 mg/dL (54, 250, TIR, CV) ; (3) horaires/nombre de repas et Ramadan ; (4) valeurs de référence des analyses ; (5) labos réels ; (6) **protocoles nationaux tunisiens** — la source [15] précise qu'aucune recommandation nationale n'est attribuée sans document officiel : à chercher auprès de la STEDIAM / du ministère. Les liens [5]–[12], [14] du Guide n'ont pas d'URL : à compléter.
+⚠ Les fichiers `foods.tn.json`, `meal-guidelines.json` et `glucose-thresholds.json` sont **vides à dessein** : tout ce qui y est ajouté sera utilisé par l'app, donc ne saisir que du vérifié, avec source.
+
 Objectif : rendre DiabLink AI réaliste. Pour chaque point, **citer la source** (OMS, IDF, ADA, Société tunisienne d'endocrinologie, table de composition des aliments ANSES-CIQUAL / INNTA Tunisie, etc.).
 Les fichiers à remplir sont dans `reference-data/` (format JSON, exemples déjà présents). Les chiffres de ces fichiers sont des **exemples à vérifier**, pas des valeurs validées.
 

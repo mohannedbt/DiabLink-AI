@@ -293,6 +293,7 @@ export function createApiApp() {
   // ---------- reference data (filled by the medical expert) ----------
   app.get('/api/reference', guard(), h((_req, res) => {
     res.json({
+      guide: reference('guide.json'),
       foods: referenceFoods(),
       mealGuidelines: reference('meal-guidelines.json'),
       glucoseThresholds: reference('glucose-thresholds.json'),
@@ -389,13 +390,17 @@ export function createApiApp() {
   }
 
   app.post('/api/glucose', guard('patient'), h((req, res) => {
-    const value = Number(req.body.value);
+    const unit: 'mg/dL' | 'g/L' | 'mmol/L' = ['g/L', 'mmol/L'].includes(req.body.unit) ? req.body.unit : 'mg/dL';
+    const typed = Number(req.body.value);
+    const value = unit === 'g/L' ? typed * 100 : unit === 'mmol/L' ? typed * 18.016 : typed; // stored in mg/dL
     if (!Number.isFinite(value) || value < 10 || value > 800) throw bad('Glycémie invalide (10–800 mg/dL).');
     const context: GlucoseContext = CONTEXTS.includes(req.body.context) ? req.body.context : 'autre';
     const reading: GlucoseReading = {
       id: id(),
       patientId: req.user.id,
       value: Math.round(value),
+      enteredValue: typed,
+      enteredUnit: unit,
       context,
       measuredAt: parseDate(req.body.measuredAt),
       note: str(req.body.note, 500),

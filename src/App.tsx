@@ -1,4 +1,4 @@
-import {Activity, Bell, FlaskConical, LogOut, MessageSquare, Salad, Settings, Sparkles, Stethoscope, Users} from 'lucide-react';
+import {Activity, BookOpen, Bell, FlaskConical, LogOut, MessageSquare, Salad, Settings, Sparkles, Stethoscope, Users} from 'lucide-react';
 import {useCallback, useEffect, useState, type ReactNode} from 'react';
 import {AdminWorkspace} from './components/AdminWorkspace';
 import {AuthModal} from './components/AuthModal';
@@ -17,6 +17,7 @@ const PATIENT_NAV: Nav<PatientTab> = [
   {id: 'repas', label: 'Repas', icon: <Salad className={ic} />},
   {id: 'resume', label: 'Résumé IA', icon: <Sparkles className={ic} />},
   {id: 'analyses', label: 'Analyses', icon: <FlaskConical className={ic} />},
+  {id: 'guide', label: 'Guide', icon: <BookOpen className={ic} />},
   {id: 'medecin', label: 'Mon médecin', icon: <Stethoscope className={ic} />},
   {id: 'messages', label: 'Messages', icon: <MessageSquare className={ic} />},
 ];

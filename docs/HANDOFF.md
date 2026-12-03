@@ -35,6 +35,7 @@ Astuce : pré-remplir les lignes de résultats à partir de `r.tests` ; si `/api
 3. Formulaire « Créer un médecin / laboratoire » : `api.adminCreateUser({role, name, email, password, specialty?, clinic?, address?, city?})`.
 
 ## Tâche C — Données (référente médicale)
+Le contenu éducatif du Guide est déjà intégré (`guide.json`, onglet Guide). Reste à fournir ce que le Guide ne contient pas : voir le haut de `docs/MEDICAL_DATA_TO_COLLECT.md`.
 Remplir les fichiers de `reference-data/` en suivant `docs/MEDICAL_DATA_TO_COLLECT.md`. L'app les lit automatiquement (redémarrer le serveur) :
 - `foods.tn.json` → injecté dans l'analyse IA des repas (valeurs nutritionnelles de référence).
 - `meal-guidelines.json` → carte « Repères : quand et combien manger » dans l'onglet Repas du patient.

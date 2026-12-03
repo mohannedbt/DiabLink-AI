@@ -18,12 +18,13 @@ import {
 } from '../types/diablink';
 import {AiSummaryPanel} from './AiSummaryPanel';
 import {GlucoseChart} from './GlucoseChart';
+import {GuideTab, LowGlucoseCard} from './GuideTab';
 import {MealGuidelines} from './MealGuidelines';
 import {LabRequestsPatient} from './LabRequestsPatient';
 import {Messaging} from './Messaging';
 import {Badge, Btn, Card, Empty, ErrorLine, Field, Stat, inputCls} from './ui';
 
-export type PatientTab = 'suivi' | 'repas' | 'resume' | 'medecin' | 'analyses' | 'messages';
+export type PatientTab = 'suivi' | 'repas' | 'resume' | 'medecin' | 'analyses' | 'guide' | 'messages';
 const SYMPTOMS = ['soif', 'fatigue', 'sueurs', 'vertiges', 'vision floue', 'faim intense'];
 
 export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}: {user: AuthUser; tab: PatientTab; lastEvent: Notification | null; aiEnabled: boolean; onUserChange: (u: AuthUser) => void}) {
@@ -31,6 +32,7 @@ export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}
   if (tab === 'repas') return <Meals user={user} aiEnabled={aiEnabled} />;
   if (tab === 'resume') return <AiSummaryPanel patientId={user.id} mode="patient" aiEnabled={aiEnabled} />;
   if (tab === 'medecin') return <MyDoctors lastEvent={lastEvent} />;
+  if (tab === 'guide') return <GuideTab />;
   if (tab === 'analyses') return <LabRequestsPatient lastEvent={lastEvent} />;
   return <Messaging meId={user.id} lastEvent={lastEvent} />;
 }
@@ -115,6 +117,8 @@ function TargetEditor({user, onUserChange}: {user: AuthUser; onUserChange: (u: A
 
 function ReadingForm({onSaved}: {onSaved: () => void}) {
   const [value, setValue] = useState('');
+  const [unit, setUnit] = useState<'mg/dL' | 'g/L' | 'mmol/L'>('mg/dL');
+  const [low, setLow] = useState<number | null>(null);
   const [context, setContext] = useState<GlucoseContext>('a_jeun');
   const [at, setAt] = useState(toLocalInput());
   const [note, setNote] = useState('');
@@ -126,18 +130,20 @@ function ReadingForm({onSaved}: {onSaved: () => void}) {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      await api.addReading({value: Number(value), context, measuredAt: new Date(at).toISOString(), note, symptoms});
+      const r = await api.addReading({value: Number(value), unit, context, measuredAt: new Date(at).toISOString(), note, symptoms});
       setValue(''); setNote(''); setSymptoms([]); setAt(toLocalInput());
+      setLow(r.reading.value < 70 ? r.reading.value : null);
       onSaved();
     } catch (err) { setError(err instanceof Error ? err.message : 'Erreur'); }
     finally { setBusy(false); }
   };
 
-  return (
+  return (<>
+    {low !== null && <LowGlucoseCard value={low} onClose={() => setLow(null)} />}
     <Card title="Nouvelle mesure">
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Field label="Glycémie (mg/dL)"><input type="number" inputMode="numeric" min={10} max={800} required className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} /></Field>
+          <Field label="Glycémie"><div className="flex gap-1"><input type="number" step="any" inputMode="decimal" required className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} /><select aria-label="Unité" className="border border-slate-300 rounded-xl text-sm px-1" value={unit} onChange={(e) => setUnit(e.target.value as typeof unit)}><option>mg/dL</option><option>g/L</option><option>mmol/L</option></select></div></Field>
           <Field label="Contexte"><select className={inputCls} value={context} onChange={(e) => setContext(e.target.value as GlucoseContext)}>
             {Object.entries(GLUCOSE_CONTEXT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           <Field label="Date et heure"><input type="datetime-local" className={inputCls} value={at} max={toLocalInput()} onChange={(e) => setAt(e.target.value)} required /></Field>
@@ -153,7 +159,7 @@ function ReadingForm({onSaved}: {onSaved: () => void}) {
         <ErrorLine msg={error} />
         <Btn type="submit" loading={busy}><Plus className="w-4 h-4" /> Enregistrer</Btn>
       </form>
-    </Card>
+    </Card></>
   );
 }
 

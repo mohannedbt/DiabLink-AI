@@ -78,6 +78,9 @@ export interface GlucoseReading {
   patientId: string;
   /** mg/dL */
   value: number;
+  /** Value and unit as typed by the patient (traceability); `value` is always mg/dL. */
+  enteredValue?: number;
+  enteredUnit?: 'mg/dL' | 'g/L' | 'mmol/L';
   context: GlucoseContext;
   measuredAt: string;
   note: string;
