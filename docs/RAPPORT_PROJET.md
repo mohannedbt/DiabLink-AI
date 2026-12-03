@@ -92,8 +92,10 @@ DiabLink AI est une plateforme web qui relie **le patient diabétique, son méde
    ├─ labSlots.ts   créneaux = planning hebdo − réservations réelles
    ├─ geo.ts        distance haversine
    └─ db.ts         stockage JSON (écriture atomique séquentielle) + uploads
- reference-data/    données médicales remplies par la référente (guide, foods, seuils…)
+ reference-data/    données médicales remplies par la référente (guide, foods, seuils…) ; importables par l'admin (CSV/JSON validé)
 ```
+**Déploiement et mobile :** `Dockerfile` (image unique, volume `/data` pour la base, les photos et les données importées), `render.yaml` (test gratuit, données éphémères) et `render.paid.yaml` (production avec disque persistant) ; HTTPS imposé, en-têtes de sécurité (HSTS, anti-framing) en production ; application installable (PWA) et projet Android Capacitor (`android/`) qui charge le site déployé. Guides : `docs/DEPLOY.md`, `docs/MOBILE.md`.
+
 **Modèle de données :** utilisateurs (patient/médecin/labo/admin), liaisons (consentement), mesures, repas, messages, notifications, demandes d'analyse (statuts : demandée → créneaux proposés → rendez-vous demandé → confirmé → résultats ; annulée), résumés IA.
 **Origine :** dépôt dérivé de *Rayen59/IRM* (Express + Vite/React + Tailwind, stockage JSON, SSE conservés) ; domaine entièrement réécrit (≈ 6 000 lignes TypeScript/JavaScript, tests compris). Le projet d'origine (plateforme d'anatomie 3D) a été retiré, ainsi que ses identifiants administrateur codés en dur.
 
@@ -103,7 +105,7 @@ DiabLink AI est une plateforme web qui relie **le patient diabétique, son méde
 
 **2 bis) Tests navigateur — espaces laboratoire et administrateur, 16 contrôles, tous réussis (`npm run qa:staff`)** : le laboratoire propose des créneaux réels, confirme le rendez-vous choisi par le patient (mise à jour en direct), publie les résultats reçus par le patient, modifie ses horaires ; l'administrateur voit des compteurs seulement, crée et suspend un compte, charge un CSV (aperçu qui signale la ligne invalide sans rien écrire, puis import), règle les seuils ; absence de débordement sur téléphone. Les données importées sont aussitôt servies aux patients.
 **3) Défauts réels trouvés par ces tests puis corrigés :** boutons d'en-tête déformés sur téléphone ; débordement horizontal de la page sur 390 px (en-tête, messagerie avec un lien long, onglet Cabinet) ; barre d'onglets tronquée sur ordinateur ; message d'erreur qui restait affiché après le retour du réseau ; dernière date du graphique coupée ; (côté serveur, trouvé plus tôt) écritures concurrentes du fichier de données.
-**4) Non vérifié :** téléphones physiques (seulement un émulateur de taille d'écran) ; géolocalisation et mode hors ligne sur appareil réel et en HTTPS ; appels Gemini réels (aucune clé) et leur précision ; charge ; audit d'accessibilité ; les écrans **Laboratoire** et **Administrateur** (non développés : le test pilote le laboratoire par l'API).
+**4) Non vérifié :** téléphones physiques (seulement un émulateur de taille d'écran) ; géolocalisation et mode hors ligne sur appareil réel et en HTTPS ; **précision des estimations de repas** (Gemini a été appelé avec une vraie clé : le résumé IA fonctionne et respecte le format ; l'analyse de photo a été essayée sur une seule image synthétique, correctement refusée comme « non repas » ; une évaluation sur ~20 vraies photos reste à faire, tâche D6) ; relecture médicale des résumés IA ; charge ; audit d'accessibilité ; **déploiement sur l'hébergeur** (l'image Docker a été construite et testée en local : santé, redirection HTTPS, en-têtes de sécurité, import de données conservé après redémarrage).
 
 ![Suivi du patient](img/patient-suivi.jpg)
 
