@@ -24,15 +24,15 @@ Props : `{user, tab: 'demandes' | 'horaires', lastEvent}` (`lastEvent` change à
 | `rdv_demande` | bouton « Confirmer le rendez-vous » | `api.confirmAppointment(id)` |
 | `rdv_confirme` | formulaire résultats : une ligne par analyse (`test`, `value`, `unit`, `refRange`, `flag`: normal/bas/eleve) + note, bouton « Publier » | `api.publishResults(id, lignes, note)` |
 | `resultats_disponibles` | afficher avec `<ResultsTable r={r} />` | — |
-Bouton « Annuler » partout sauf terminé : `api.cancelLabRequest(id)`. Afficher les erreurs avec `<ErrorLine>`.
+Bouton « Annuler » partout sauf terminé : `api.cancelLabRequest(id)`. Si `r.homeVisit` est renseigné, afficher en évidence « Prélèvement à domicile : <adresse> » (le patient l'a demandé). Afficher les erreurs avec `<ErrorLine>`.
 Astuce : pré-remplir les lignes de résultats à partir de `r.tests` ; si `/api/reference` fournit `labTests` (fichier de la référente), utiliser son `unit` et `refRange`.
 
-**Onglet `horaires`** — formulaire sur `user.schedule` (type `LabSchedule` : jours ouverts, `opensAt`, `closesAt`, `slotMinutes` ∈ {5,10,15,20,30,60}, `capacity`), enregistrement : `api.updateMe({schedule})`, puis recharger `user` (`api.me()`). Afficher sous le formulaire un aperçu des prochains créneaux libres (`api.labSlots(user.id, 7)`).
+**Onglet `horaires`** — afficher en haut `<ProfilePanel user={user} onUserChange={…} />` (déjà fait : gouvernorat, téléphone, position GPS du labo, case « prélèvement à domicile ») — il faudra donc recevoir/propager `onUserChange` depuis `App.tsx` comme pour le médecin. Puis formulaire sur `user.schedule` (type `LabSchedule` : jours ouverts, `opensAt`, `closesAt`, `slotMinutes` ∈ {5,10,15,20,30,60}, `capacity`), enregistrement : `api.updateMe({schedule})`, puis recharger `user` (`api.me()`). Afficher sous le formulaire un aperçu des prochains créneaux libres (`api.labSlots(user.id, 7)`).
 
 ## Tâche B — Espace admin : `src/components/AdminWorkspace.tsx`
 1. Cartes de chiffres : `api.adminOverview()` (patients, médecins, labos, mesures, repas, analyses, liens actifs). L'admin ne voit **jamais** de contenu médical — ne pas en afficher.
 2. Tableau des comptes : `api.adminUsers('doctor' | 'lab' | 'patient')` (onglets), colonne statut, bouton Suspendre / Réactiver : `api.adminUpdateUser(id, {status})`, bouton « Réinitialiser le mot de passe » : `api.adminUpdateUser(id, {password})` (≥ 8 caractères).
-3. Formulaire « Créer un médecin / laboratoire » : `api.adminCreateUser({role, name, email, password, specialty?, clinic?, address?, city?})`.
+3. Formulaire « Créer un médecin / laboratoire » : `api.adminCreateUser({role, name, email, password, phone?, governorate?, lat?, lng?, teleconsult? (médecin), homeSampling? (labo), specialty?, clinic?, address?, city?})`. Gouvernorats : `GOVERNORATES` dans `types/diablink.ts`. Un bouton « utiliser ma position » est disponible via `locate()` (`lib/geo.ts`).
 
 ## Tâche C — Données (référente médicale)
 Le contenu éducatif du Guide est déjà intégré (`guide.json`, onglet Guide). Reste à fournir ce que le Guide ne contient pas : voir le haut de `docs/MEDICAL_DATA_TO_COLLECT.md`.

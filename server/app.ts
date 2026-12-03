@@ -4,6 +4,7 @@ import multer from 'multer';
 import path from 'path';
 import {
   DEFAULT_LAB_SCHEDULE,
+  GOVERNORATES,
   type AdminOverview,
   type AuthUser,
   type CareLink,
@@ -34,6 +35,7 @@ import {
   verifyToken,
 } from './auth.ts';
 import {UPLOADS_DIR, db, save, type StoredLink, type StoredUser} from './db.ts';
+import {distanceKm, validCoords} from './geo.ts';
 import {freeSlots, hhmmValid, slotLoad} from './labSlots.ts';
 import {reference, referenceFoods} from './reference.ts';
 import {computeStats} from './stats.ts';
@@ -72,6 +74,12 @@ function publicUser(u: StoredUser): AuthUser {
     city: u.city,
     schedule: u.schedule,
     profile: u.profile,
+    governorate: u.governorate,
+    lat: u.lat,
+    lng: u.lng,
+    teleconsult: u.teleconsult,
+    homeSampling: u.homeSampling,
+    emergencyContact: u.emergencyContact,
   };
 }
 
@@ -261,6 +269,27 @@ export function createApiApp() {
         if (y >= 1900 && y <= new Date().getFullYear()) p.birthYear = y;
       }
     }
+    if (b.governorate !== undefined) {
+      if (b.governorate !== '' && !GOVERNORATES.includes(b.governorate)) throw bad('Gouvernorat inconnu.');
+      u.governorate = b.governorate || undefined;
+    }
+    if (b.lat !== undefined || b.lng !== undefined) {
+      if (u.role === 'patient') throw bad('La position du patient n’est jamais enregistrée.');
+      if (b.lat === null && b.lng === null) (u.lat = undefined), (u.lng = undefined);
+      else if (validCoords(b.lat, b.lng)) (u.lat = b.lat), (u.lng = b.lng);
+      else throw bad('Coordonnées invalides.');
+    }
+    if (u.role === 'doctor' && typeof b.teleconsult === 'boolean') u.teleconsult = b.teleconsult;
+    if (u.role === 'lab' && typeof b.homeSampling === 'boolean') u.homeSampling = b.homeSampling;
+    if (u.role === 'patient' && b.emergencyContact !== undefined) {
+      const ec = b.emergencyContact;
+      if (ec === null) u.emergencyContact = undefined;
+      else {
+        const phone = str(ec.phone, 30);
+        if (!/^[+\d][\d\s().-]{5,}$/.test(phone)) throw bad('Numéro du contact invalide.');
+        u.emergencyContact = {name: str(ec.name, 80) || 'Contact', phone};
+      }
+    }
     if (u.role === 'lab' && b.schedule) u.schedule = parseSchedule(b.schedule);
     if (u.role === 'lab') {
       if (b.address !== undefined) u.address = str(b.address, 200);
@@ -294,6 +323,7 @@ export function createApiApp() {
   app.get('/api/reference', guard(), h((_req, res) => {
     res.json({
       guide: reference('guide.json'),
+      emergency: reference('emergency.json'),
       foods: referenceFoods(),
       mealGuidelines: reference('meal-guidelines.json'),
       glucoseThresholds: reference('glucose-thresholds.json'),
@@ -302,9 +332,28 @@ export function createApiApp() {
   }));
 
   // ---------- directory ----------
-  app.get('/api/directory', guard(), h((_req, res) => {
-    const entries: DirectoryEntry[] = db()
+  /**
+   * Provider search. Optional query: role, q, specialty, governorate, teleconsult=1, homeSampling=1,
+   * lat+lng (+maxKm). The caller's position is used for this request only and is never stored.
+   */
+  app.get('/api/directory', guard(), h((req, res) => {
+    const role = req.query.role === 'doctor' || req.query.role === 'lab' ? req.query.role : null;
+    const q = str(req.query.q, 60).toLowerCase();
+    const spec = str(req.query.specialty, 60).toLowerCase();
+    const gov = str(req.query.governorate, 40);
+    const here = {lat: Number(req.query.lat), lng: Number(req.query.lng)};
+    const hasPos = req.query.lat !== undefined && validCoords(here.lat, here.lng);
+    if (req.query.lat !== undefined && !hasPos) throw bad('Position invalide.');
+    const maxKm = Number(req.query.maxKm) > 0 ? Number(req.query.maxKm) : Infinity;
+
+    let entries: DirectoryEntry[] = db()
       .users.filter((u) => (u.role === 'doctor' || u.role === 'lab') && u.status === 'active')
+      .filter((u) => !role || u.role === role)
+      .filter((u) => !q || `${u.name} ${u.clinic ?? ''} ${u.city ?? ''}`.toLowerCase().includes(q))
+      .filter((u) => !spec || (u.specialty ?? '').toLowerCase().includes(spec))
+      .filter((u) => !gov || u.governorate === gov)
+      .filter((u) => req.query.teleconsult !== '1' || u.teleconsult)
+      .filter((u) => req.query.homeSampling !== '1' || u.homeSampling)
       .map((u) => ({
         id: u.id,
         name: u.name,
@@ -313,7 +362,21 @@ export function createApiApp() {
         clinic: u.clinic,
         address: u.address,
         city: u.city,
+        governorate: u.governorate,
+        phone: u.phone,
+        lat: u.lat,
+        lng: u.lng,
+        teleconsult: u.teleconsult,
+        homeSampling: u.homeSampling,
+        distanceKm: hasPos && validCoords(u.lat, u.lng) ? Math.round(distanceKm(here, {lat: u.lat!, lng: u.lng!}) * 10) / 10 : undefined,
       }));
+    if (hasPos) {
+      entries = entries.filter((e) => e.distanceKm === undefined || e.distanceKm <= maxKm);
+      // nearest first; providers without coordinates go last
+      entries.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    } else {
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+    }
     res.json({entries});
   }));
 
@@ -390,6 +453,11 @@ export function createApiApp() {
   }
 
   app.post('/api/glucose', guard('patient'), h((req, res) => {
+    const clientId = str(req.body.clientId, 64) || undefined;
+    if (clientId) {
+      const dup = db().readings.find((r) => r.patientId === req.user.id && r.clientId === clientId);
+      if (dup) return void res.status(200).json({reading: dup}); // offline queue retry: already saved
+    }
     const unit: 'mg/dL' | 'g/L' | 'mmol/L' = ['g/L', 'mmol/L'].includes(req.body.unit) ? req.body.unit : 'mg/dL';
     const typed = Number(req.body.value);
     const value = unit === 'g/L' ? typed * 100 : unit === 'mmol/L' ? typed * 18.016 : typed; // stored in mg/dL
@@ -401,6 +469,7 @@ export function createApiApp() {
       value: Math.round(value),
       enteredValue: typed,
       enteredUnit: unit,
+      clientId,
       context,
       measuredAt: parseDate(req.body.measuredAt),
       note: str(req.body.note, 500),
@@ -557,6 +626,34 @@ export function createApiApp() {
     res.json({summaries});
   }));
 
+  // ---------- urgency ----------
+  const lastAlert = new Map<string, number>();
+  /**
+   * Patient taps "Alerter mon médecin". Informs linked doctors (message + notification) with the last
+   * reading and, only if the patient chooses, their current position. It does NOT replace emergency
+   * services: the response always returns the emergency numbers to call.
+   */
+  app.post('/api/urgent-alert', guard('patient'), h((req, res) => {
+    const last = lastAlert.get(req.user.id) ?? 0;
+    if (Date.now() - last < 2 * 60000) throw new HttpError(429, 'Une alerte vient déjà d’être envoyée. Appelez les secours si nécessaire.');
+    lastAlert.set(req.user.id, Date.now());
+    const lat = Number(req.body.lat), lng = Number(req.body.lng);
+    const withPos = req.body.lat !== undefined && validCoords(lat, lng);
+    const lastReading = db().readings.filter((r) => r.patientId === req.user.id).sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0];
+    const text =
+      `⚠️ ALERTE du patient ${req.user.name}. ` + (str(req.body.message, 300) ? `Message : ${str(req.body.message, 300)}. ` : '') +
+      (lastReading ? `Dernière mesure : ${lastReading.value} mg/dL (${new Date(lastReading.measuredAt).toLocaleString('fr-FR')}). ` : 'Aucune mesure enregistrée. ') +
+      (withPos ? `Position partagée : https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng} ` : '') +
+      (req.user.phone ? `Tél : ${req.user.phone}.` : '');
+    const links = db().links.filter((l) => l.patientId === req.user.id && l.status === 'accepted');
+    for (const l of links) {
+      db().messages.push({id: id(), patientId: l.patientId, doctorId: l.doctorId, fromId: req.user.id, text, createdAt: now(), readAt: null});
+      notify(l.doctorId, 'urgent_alert', `ALERTE — ${req.user.name}`, text.slice(0, 160), req.user.id);
+    }
+    save();
+    res.json({notifiedDoctors: links.length, emergencyContact: req.user.emergencyContact ?? null});
+  }));
+
   // ---------- doctor: patient list ----------
   app.get('/api/doctor/patients', guard('doctor'), h((req, res) => {
     const rows: PatientSummaryRow[] = [];
@@ -667,7 +764,7 @@ export function createApiApp() {
   }));
 
   function reqView(r: LabRequest): LabRequest {
-    return r;
+    return {...r, labHomeSampling: !!userById(r.labId)?.homeSampling};
   }
   const canSeeRequest = (u: StoredUser, r: LabRequest) =>
     r.patientId === u.id || r.doctorId === u.id || r.labId === u.id;
@@ -701,6 +798,7 @@ export function createApiApp() {
       tests,
       notes: str(req.body.notes, 500),
       fasting: req.body.fasting === true,
+      homeVisit: null,
       status: 'demandee',
       proposedSlots: [],
       chosenSlot: null,
@@ -750,12 +848,18 @@ export function createApiApp() {
     const lab = userById(r.labId);
     if (!lab) throw notFound();
     if (slotLoad(lab.id, slot.start, r.id) >= labSchedule(lab).capacity) throw new HttpError(409, "Ce créneau vient d'être pris. Choisissez-en un autre.");
+    if (req.body.homeVisit) {
+      if (!lab.homeSampling) throw bad("Ce laboratoire ne propose pas le prélèvement à domicile.");
+      const address = str(req.body.homeAddress, 200);
+      if (address.length < 8) throw bad('Adresse complète requise pour le prélèvement à domicile.');
+      r.homeVisit = {address};
+    } else r.homeVisit = null;
     r.chosenSlot = slot;
     r.status = 'rdv_demande';
     r.updatedAt = now();
     save();
     notify(r.labId, 'lab_booked', 'Créneau choisi', `${r.patientName} a choisi le ${new Date(slot.start).toLocaleString('fr-FR')}.`, r.id);
-    res.json({request: r});
+    res.json({request: reqView(r)});
   }));
 
   app.post('/api/lab-requests/:rid/confirm', guard('lab'), h((req, res) => {
@@ -829,6 +933,10 @@ export function createApiApp() {
       passwordHash: hashPassword(password),
       status: 'active',
       createdAt: now(),
+      governorate: GOVERNORATES.includes(req.body.governorate) ? req.body.governorate : undefined,
+      ...(validCoords(req.body.lat, req.body.lng) ? {lat: req.body.lat, lng: req.body.lng} : {}),
+      teleconsult: role === 'doctor' ? req.body.teleconsult === true : undefined,
+      homeSampling: role === 'lab' ? req.body.homeSampling === true : undefined,
       ...(role === 'doctor'
         ? {specialty: str(req.body.specialty, 80) || 'Endocrinologie – Diabétologie', clinic: str(req.body.clinic, 200)}
         : {address: str(req.body.address, 200), city: str(req.body.city, 80), schedule: DEFAULT_LAB_SCHEDULE}),

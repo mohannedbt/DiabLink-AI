@@ -2,6 +2,8 @@
 
 Plateforme web de suivi du diabète reliant **patient**, **médecin** et **laboratoire** (Hack'n'Heal 2026, Track 02). Dérivée de [Rayen59/IRM](https://github.com/Rayen59/IRM) (conservé : Express + Vite/React + Tailwind, stockage JSON, SSE) ; domaine entièrement réécrit.
 
+**Pensé pour les zones rurales** : recherche de médecins/labos par distance (GPS ou gouvernorat, rayon, téléconsultation, prélèvement à domicile), écran **Urgence** (appels SAMU/contact, alerte au médecin avec dernière mesure et position facultative), saisie **hors ligne** synchronisée au retour du réseau, installable (PWA), images compressées. La position du patient n'est jamais enregistrée.
+
 **L'IA est descriptive uniquement** : ni diagnostic, ni urgence, ni dose/traitement (garde-fous dans le prompt + filtre de sortie `server/ai.ts`). Sans `GEMINI_API_KEY`, l'app fonctionne : résumés calculés localement, repas saisis manuellement.
 
 ```bash

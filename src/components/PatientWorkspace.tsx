@@ -1,13 +1,13 @@
 import {Camera, Plus, Sparkles, Trash2} from 'lucide-react';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {api, uploadFile} from '../lib/api';
+import {pendingCount, saveReading, syncPending} from '../lib/offlineQueue';
 import {fmtDateTime, glucoseTone, toLocalInput} from '../lib/format';
 import {
   GLUCOSE_CONTEXT_LABEL,
   MEAL_TYPE_LABEL,
   type AuthUser,
   type CareLink,
-  type DirectoryEntry,
   type GlucoseContext,
   type GlucoseReading,
   type GlucoseStats,
@@ -18,13 +18,15 @@ import {
 } from '../types/diablink';
 import {AiSummaryPanel} from './AiSummaryPanel';
 import {GlucoseChart} from './GlucoseChart';
+import {FindCare} from './FindCare';
+import {ProfilePanel} from './ProfilePanel';
 import {GuideTab, LowGlucoseCard} from './GuideTab';
 import {MealGuidelines} from './MealGuidelines';
 import {LabRequestsPatient} from './LabRequestsPatient';
 import {Messaging} from './Messaging';
 import {Badge, Btn, Card, Empty, ErrorLine, Field, Stat, inputCls} from './ui';
 
-export type PatientTab = 'suivi' | 'repas' | 'resume' | 'medecin' | 'analyses' | 'guide' | 'messages';
+export type PatientTab = 'suivi' | 'repas' | 'resume' | 'medecin' | 'analyses' | 'guide' | 'profil' | 'messages';
 const SYMPTOMS = ['soif', 'fatigue', 'sueurs', 'vertiges', 'vision floue', 'faim intense'];
 
 export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}: {user: AuthUser; tab: PatientTab; lastEvent: Notification | null; aiEnabled: boolean; onUserChange: (u: AuthUser) => void}) {
@@ -33,6 +35,7 @@ export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}
   if (tab === 'resume') return <AiSummaryPanel patientId={user.id} mode="patient" aiEnabled={aiEnabled} />;
   if (tab === 'medecin') return <MyDoctors lastEvent={lastEvent} />;
   if (tab === 'guide') return <GuideTab />;
+  if (tab === 'profil') return <ProfilePanel user={user} onUserChange={onUserChange} />;
   if (tab === 'analyses') return <LabRequestsPatient lastEvent={lastEvent} />;
   return <Messaging meId={user.id} lastEvent={lastEvent} />;
 }
@@ -119,6 +122,13 @@ function ReadingForm({onSaved}: {onSaved: () => void}) {
   const [value, setValue] = useState('');
   const [unit, setUnit] = useState<'mg/dL' | 'g/L' | 'mmol/L'>('mg/dL');
   const [low, setLow] = useState<number | null>(null);
+  const [queued, setQueued] = useState(pendingCount());
+  useEffect(() => {
+    const sync = () => syncPending().then((n) => { setQueued(pendingCount()); if (n) onSaved(); });
+    sync();
+    window.addEventListener('online', sync);
+    return () => window.removeEventListener('online', sync);
+  }, [onSaved]);
   const [context, setContext] = useState<GlucoseContext>('a_jeun');
   const [at, setAt] = useState(toLocalInput());
   const [note, setNote] = useState('');
@@ -130,9 +140,11 @@ function ReadingForm({onSaved}: {onSaved: () => void}) {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      const r = await api.addReading({value: Number(value), unit, context, measuredAt: new Date(at).toISOString(), note, symptoms});
+      const r = await saveReading({value: Number(value), unit, context, measuredAt: new Date(at).toISOString(), note, symptoms});
+      setQueued(r.queued ? pendingCount() : 0);
       setValue(''); setNote(''); setSymptoms([]); setAt(toLocalInput());
-      setLow(r.reading.value < 70 ? r.reading.value : null);
+      const mg = unit === 'g/L' ? Number(value) * 100 : unit === 'mmol/L' ? Number(value) * 18.016 : Number(value);
+      setLow(Math.round(mg) < 70 ? Math.round(mg) : null);
       onSaved();
     } catch (err) { setError(err instanceof Error ? err.message : 'Erreur'); }
     finally { setBusy(false); }
@@ -140,6 +152,7 @@ function ReadingForm({onSaved}: {onSaved: () => void}) {
 
   return (<>
     {low !== null && <LowGlucoseCard value={low} onClose={() => setLow(null)} />}
+    {queued > 0 && <p role="status" className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-2">Hors ligne : {queued} mesure(s) enregistrée(s) sur votre téléphone, envoi automatique dès le retour du réseau.</p>}
     <Card title="Nouvelle mesure">
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -293,16 +306,13 @@ const round = (n: number) => Math.round(n * 10) / 10;
 // ---------------------------------------------------------------- Doctors (consent)
 function MyDoctors({lastEvent}: {lastEvent: Notification | null}) {
   const [links, setLinks] = useState<CareLink[]>([]);
-  const [dir, setDir] = useState<DirectoryEntry[]>([]);
   const [error, setError] = useState('');
   const load = useCallback(() => {
     api.links().then((r) => setLinks(r.links)).catch((e) => setError(e.message));
-    api.directory().then((r) => setDir(r.entries.filter((e) => e.role === 'doctor'))).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load, lastEvent]);
   const act = (fn: () => Promise<unknown>) => fn().then(load).catch((e) => setError(e.message));
   const active = links.filter((l) => l.status === 'accepted' || l.status === 'pending');
-  const free = dir.filter((d) => !active.some((l) => l.doctorId === d.id));
   const label = {pending: 'En attente', accepted: 'Actif', rejected: 'Refusé', revoked: 'Interrompu'} as const;
 
   return (
@@ -328,18 +338,7 @@ function MyDoctors({lastEvent}: {lastEvent: Notification | null}) {
         )}
         <p className="text-xs text-slate-500 mt-2">Vos mesures ne sont visibles que par les médecins dont vous avez accepté la liaison. Vous pouvez la révoquer à tout moment.</p>
       </Card>
-      <Card title="Demander à être suivi par un médecin">
-        {free.length === 0 ? <Empty>Aucun autre médecin disponible.</Empty> : (
-          <ul className="divide-y divide-slate-100">
-            {free.map((d) => (
-              <li key={d.id} className="py-3 flex items-center gap-3 text-sm">
-                <div><div className="font-semibold">{d.name}</div><div className="text-xs text-slate-500">{[d.specialty, d.clinic].filter(Boolean).join(' · ')}</div></div>
-                <Btn className="ml-auto" onClick={() => act(() => api.requestLink(d.id))}>Demander le suivi</Btn>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      <FindCare excludeDoctorIds={active.map((l) => l.doctorId)} onRequest={(id) => act(() => api.requestLink(id))} />
     </div>
   );
 }

@@ -80,11 +80,18 @@ export const api = {
     request<{token: string; user: AuthUser}>('/api/auth/register', json('POST', b)),
   login: (b: {email: string; password: string}) => request<{token: string; user: AuthUser}>('/api/auth/login', json('POST', b)),
   me: () => request<{user: AuthUser}>('/api/auth/me'),
-  updateMe: (b: Partial<{name: string; phone: string; targetMin: number; targetMax: number; diabetesType: string; birthYear: number; address: string; city: string; clinic: string; specialty: string; schedule: LabSchedule}>) =>
+  updateMe: (b: Partial<{governorate: string; lat: number | null; lng: number | null; teleconsult: boolean; homeSampling: boolean; emergencyContact: {name: string; phone: string} | null; name: string; phone: string; targetMin: number; targetMax: number; diabetesType: string; birthYear: number; address: string; city: string; clinic: string; specialty: string; schedule: LabSchedule}>) =>
     request<{user: AuthUser}>('/api/auth/me', json('PATCH', b)),
   changePassword: (current: string, next: string) => request<{ok: boolean}>('/api/auth/password', json('POST', {current, next})),
 
-  directory: () => request<{entries: DirectoryEntry[]}>('/api/directory'),
+  directory: (f: {role?: 'doctor' | 'lab'; q?: string; specialty?: string; governorate?: string; teleconsult?: boolean; homeSampling?: boolean; lat?: number; lng?: number; maxKm?: number} = {}) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== '' && v !== false) qs.set(k, v === true ? '1' : String(v));
+    return request<{entries: DirectoryEntry[]}>(`/api/directory?${qs}`);
+  },
+  urgentAlert: (b: {message?: string; lat?: number; lng?: number}) =>
+    request<{notifiedDoctors: number; emergencyContact: {name: string; phone: string} | null}>('/api/urgent-alert', json('POST', b)),
+  reference: () => request<{guide: unknown; emergency: {verified: boolean; numbers: Array<{label: string; number: string; primary?: boolean}>} | null}>('/api/reference'),
 
   // care links
   links: () => request<{links: CareLink[]}>('/api/links'),
@@ -136,14 +143,15 @@ export const api = {
     request<{request: LabRequest}>('/api/lab-requests', json('POST', b)),
   labSlots: (labId: string, days = 14) => request<{slots: LabSlot[]; schedule: LabSchedule; simulated: boolean}>(`/api/labs/${labId}/slots?days=${days}`),
   proposeSlots: (rid: string, slots: string[]) => request<{request: LabRequest}>(`/api/lab-requests/${rid}/propose`, json('POST', {slots})),
-  bookSlot: (rid: string, start: string) => request<{request: LabRequest}>(`/api/lab-requests/${rid}/book`, json('POST', {start})),
+  bookSlot: (rid: string, start: string, home?: {address: string}) =>
+    request<{request: LabRequest}>(`/api/lab-requests/${rid}/book`, json('POST', {start, homeVisit: !!home, homeAddress: home?.address})),
   confirmAppointment: (rid: string) => request<{request: LabRequest}>(`/api/lab-requests/${rid}/confirm`, json('POST')),
   publishResults: (rid: string, results: LabResultLine[], note = '') => request<{request: LabRequest}>(`/api/lab-requests/${rid}/results`, json('POST', {results, note})),
   cancelLabRequest: (rid: string) => request<{request: LabRequest}>(`/api/lab-requests/${rid}/cancel`, json('POST')),
 
   // admin
   adminUsers: (role?: 'doctor' | 'lab' | 'patient') => request<{users: AuthUser[]}>(`/api/admin/users${role ? `?role=${role}` : ''}`),
-  adminCreateUser: (b: {role: 'doctor' | 'lab'; name: string; email: string; password: string; specialty?: string; clinic?: string; address?: string; city?: string}) =>
+  adminCreateUser: (b: {role: 'doctor' | 'lab'; name: string; email: string; password: string; phone?: string; governorate?: string; lat?: number; lng?: number; teleconsult?: boolean; homeSampling?: boolean; specialty?: string; clinic?: string; address?: string; city?: string}) =>
     request<{user: AuthUser}>('/api/admin/users', json('POST', b)),
   adminUpdateUser: (id: string, b: {status?: 'active' | 'suspended'; password?: string}) => request<{user: AuthUser}>(`/api/admin/users/${id}`, json('PATCH', b)),
   adminOverview: () => request<AdminOverview>('/api/admin/overview'),

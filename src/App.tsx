@@ -1,4 +1,4 @@
-import {Activity, BookOpen, Bell, FlaskConical, LogOut, MessageSquare, Salad, Settings, Sparkles, Stethoscope, Users} from 'lucide-react';
+import {Activity, AlertTriangle, BookOpen, Bell, UserCog, FlaskConical, LogOut, MessageSquare, Salad, Settings, Sparkles, Stethoscope, Users} from 'lucide-react';
 import {useCallback, useEffect, useState, type ReactNode} from 'react';
 import {AdminWorkspace} from './components/AdminWorkspace';
 import {AuthModal} from './components/AuthModal';
@@ -6,6 +6,7 @@ import {DoctorWorkspace, type DoctorTab} from './components/DoctorWorkspace';
 import {LabWorkspace, type LabTab} from './components/LabWorkspace';
 import {PatientWorkspace, type PatientTab} from './components/PatientWorkspace';
 import {Btn} from './components/ui';
+import {UrgencyModal} from './components/UrgencyModal';
 import {api, getStoredToken, setStoredToken, subscribeNotifications} from './lib/api';
 import {fmtDateTime} from './lib/format';
 import type {AuthUser, Notification} from './types/diablink';
@@ -18,12 +19,14 @@ const PATIENT_NAV: Nav<PatientTab> = [
   {id: 'resume', label: 'Résumé IA', icon: <Sparkles className={ic} />},
   {id: 'analyses', label: 'Analyses', icon: <FlaskConical className={ic} />},
   {id: 'guide', label: 'Guide', icon: <BookOpen className={ic} />},
+  {id: 'profil', label: 'Profil', icon: <UserCog className={ic} />},
   {id: 'medecin', label: 'Mon médecin', icon: <Stethoscope className={ic} />},
   {id: 'messages', label: 'Messages', icon: <MessageSquare className={ic} />},
 ];
 const DOCTOR_NAV: Nav<DoctorTab> = [
   {id: 'patients', label: 'Patients', icon: <Users className={ic} />},
   {id: 'demandes', label: 'Analyses', icon: <FlaskConical className={ic} />},
+  {id: 'cabinet', label: 'Cabinet', icon: <Settings className={ic} />},
   {id: 'messages', label: 'Messages', icon: <MessageSquare className={ic} />},
 ];
 const LAB_NAV: Nav<LabTab> = [
@@ -40,6 +43,7 @@ export default function App() {
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [lastEvent, setLastEvent] = useState<Notification | null>(null);
   const [bellOpen, setBellOpen] = useState(false);
+  const [urgentOpen, setUrgentOpen] = useState(false);
 
   useEffect(() => {
     api.health().then((h) => setAiEnabled(h.ai)).catch(() => {});
@@ -96,6 +100,7 @@ export default function App() {
               <button key={n.id} onClick={() => setTab(n.id)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap cursor-pointer ${tab === n.id ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-slate-100'}`}>{n.icon}{n.label}</button>))}
           </nav>
           <div className="ml-auto flex items-center gap-3 relative">
+            {user.role === 'patient' && <button onClick={() => setUrgentOpen(true)} className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white font-bold text-sm px-3 py-1.5 rounded-lg cursor-pointer"><AlertTriangle className="w-4 h-4" />Urgence</button>}
             <button aria-label="Notifications" className="relative p-2 rounded-lg hover:bg-slate-100 cursor-pointer" onClick={() => { setBellOpen((o) => !o); if (unread) api.markNotificationsRead().then(() => setNotifs((x) => x.map((n) => ({...n, read: true})))); }}>
               <Bell className="w-5 h-5" />{unread > 0 && <span className="absolute -top-0.5 -right-0.5 bg-red-600 text-white text-[10px] rounded-full w-4 h-4 grid place-items-center">{unread}</span>}
             </button>
@@ -112,10 +117,11 @@ export default function App() {
       </header>
       <main className="max-w-6xl mx-auto px-4 py-6">
         {user.role === 'patient' && <PatientWorkspace user={user} tab={tab as PatientTab} lastEvent={lastEvent} aiEnabled={aiEnabled} onUserChange={setUser} />}
-        {user.role === 'doctor' && <DoctorWorkspace user={user} tab={tab as DoctorTab} lastEvent={lastEvent} aiEnabled={aiEnabled} />}
+        {user.role === 'doctor' && <DoctorWorkspace user={user} tab={tab as DoctorTab} lastEvent={lastEvent} aiEnabled={aiEnabled} onUserChange={setUser} />}
         {user.role === 'lab' && <LabWorkspace user={user} tab={tab as LabTab} lastEvent={lastEvent} />}
         {user.role === 'admin' && <AdminWorkspace user={user} />}
       </main>
+      {user.role === 'patient' && <UrgencyModal open={urgentOpen} user={user} onClose={() => setUrgentOpen(false)} />}
     </div>
   );
 }

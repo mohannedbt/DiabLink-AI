@@ -1,0 +1,10 @@
+{
+  "_comment": "Numéros d'urgence en Tunisie. À VÉRIFIER par l'équipe avant démo/déploiement (numéros usuels : SAMU 190, Protection civile 198, Police 197, Garde nationale 193).",
+  "verified": false,
+  "numbers": [
+    {"label": "SAMU (urgence médicale)", "number": "190", "primary": true},
+    {"label": "Protection civile", "number": "198"},
+    {"label": "Police secours", "number": "197"},
+    {"label": "Garde nationale", "number": "193"}
+  ]
+}

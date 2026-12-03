@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
+import {inputCls} from './ui';
 import {api} from '../lib/api';
 import {fmtDateTime, fmtDayLong, fmtTime} from '../lib/format';
 import type {LabRequest, LabRequestStatus, Notification} from '../types/diablink';
@@ -32,6 +33,7 @@ export function ResultsTable({r}: {r: LabRequest}) {
 export function LabRequestsPatient({lastEvent}: {lastEvent: Notification | null}) {
   const [reqs, setReqs] = useState<LabRequest[]>([]);
   const [error, setError] = useState('');
+  const [home, setHome] = useState<Record<string, string | undefined>>({}); // request id → address (checkbox on when defined)
   const load = useCallback(() => api.labRequests().then((r) => setReqs(r.requests)).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load, lastEvent]);
   const act = (fn: () => Promise<unknown>) => fn().then(() => { setError(''); return load(); }).catch((e) => { setError(e.message); load(); });
@@ -47,16 +49,22 @@ export function LabRequestsPatient({lastEvent}: {lastEvent: Notification | null}
 
           {r.status === 'creneaux_proposes' && (
             <div className="mt-3">
+              {r.labHomeSampling && (
+                <div className="mb-3 rounded-xl bg-teal-50 border border-teal-200 p-3 text-sm">
+                  <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={home[r.id] !== undefined} onChange={(e) => setHome({...home, [r.id]: e.target.checked ? '' : undefined})} /> Prélèvement à mon domicile (évite le déplacement)</label>
+                  {home[r.id] !== undefined && <input className={`${inputCls} mt-2`} placeholder="Adresse complète et repère" value={home[r.id]} onChange={(e) => setHome({...home, [r.id]: e.target.value})} />}
+                </div>
+              )}
               <p className="text-sm font-semibold mb-2">Choisissez un créneau :</p>
               <div className="flex flex-wrap gap-2">
                 {r.proposedSlots.map((s) => (
-                  <Btn key={s.start} variant="ghost" onClick={() => act(() => api.bookSlot(r.id, s.start))}>{fmtDayLong(s.start)} · {fmtTime(s.start)}</Btn>
+                  <Btn key={s.start} variant="ghost" onClick={() => act(() => api.bookSlot(r.id, s.start, home[r.id] !== undefined ? {address: home[r.id]!} : undefined))}>{fmtDayLong(s.start)} · {fmtTime(s.start)}</Btn>
                 ))}
               </div>
             </div>
           )}
           {(r.status === 'rdv_demande' || r.status === 'rdv_confirme') && r.chosenSlot && (
-            <p className="mt-3 text-sm">📅 <b>{fmtDayLong(r.chosenSlot.start)} à {fmtTime(r.chosenSlot.start)}</b> — {r.labName}</p>
+            <p className="mt-3 text-sm">📅 <b>{fmtDayLong(r.chosenSlot.start)} à {fmtTime(r.chosenSlot.start)}</b> — {r.homeVisit ? `à domicile : ${r.homeVisit.address}` : r.labName}</p>
           )}
           {r.status === 'resultats_disponibles' && <ResultsTable r={r} />}
           {r.resultsAt && <p className="text-xs text-slate-400 mt-1">Publiés le {fmtDateTime(r.resultsAt)}</p>}

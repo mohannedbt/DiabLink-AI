@@ -168,3 +168,92 @@ test('admin sees counts only; suspended users are locked out', async () => {
   await call('admin', 'PATCH', `/api/admin/users/${ids.p2}`, {status: 'suspended'});
   assert.equal((await call('p2', 'GET', '/api/auth/me')).status, 401);
 });
+
+// ---------------------------------------------------------------- rural / urgency features
+test('nearby search: sorted by distance, filters, position never stored', async () => {
+  const mkPro = async (role: string, name: string, email: string, extra: object) => {
+    const r = await call('admin', 'POST', '/api/admin/users', {role, name, email, password: 'password123', ...extra});
+    assert.equal(r.status, 201);
+    return r.data.user.id as string;
+  };
+  const near = await mkPro('doctor', 'Dr Proche', 'near@x.io', {governorate: 'Kasserine', lat: 35.17, lng: 8.84, teleconsult: true});
+  const far = await mkPro('doctor', 'Dr Loin', 'far@x.io', {governorate: 'Tunis', lat: 36.83, lng: 10.23});
+  const nocoord = await mkPro('doctor', 'Dr SansPosition', 'nc@x.io', {});
+  const homeLab = await mkPro('lab', 'Labo Domicile', 'hl@x.io', {governorate: 'Kasserine', lat: 35.2, lng: 8.8, homeSampling: true});
+
+  const res = await call('p1', 'GET', '/api/directory?role=doctor&lat=35.1676&lng=8.8365');
+  const names = res.data.entries.map((e: any) => e.name);
+  assert.ok(names.indexOf('Dr Proche') < names.indexOf('Dr Loin'));
+  assert.equal(names.at(-1), 'Dr SansPosition'); // no coordinates → last
+  assert.ok(res.data.entries.find((e: any) => e.id === near).distanceKm < 2);
+  const d = res.data.entries.find((e: any) => e.id === far).distanceKm;
+  assert.ok(d > 215 && d < 230, `Kasserine→Tunis ≈ 223 km (haversine), got ${d}`);
+
+  const within = (await call('p1', 'GET', '/api/directory?role=doctor&lat=35.1676&lng=8.8365&maxKm=50')).data.entries.map((e: any) => e.id);
+  assert.ok(within.includes(near) && !within.includes(far));
+  assert.deepEqual((await call('p1', 'GET', '/api/directory?role=doctor&teleconsult=1&governorate=Kasserine')).data.entries.map((e: any) => e.id), [near]);
+  assert.deepEqual((await call('p1', 'GET', '/api/directory?role=lab&homeSampling=1')).data.entries.map((e: any) => e.id), [homeLab]);
+  assert.equal((await call('p1', 'GET', '/api/directory?lat=999&lng=0')).status, 400);
+
+  // a patient's position is never stored
+  assert.equal((await call('p1', 'PATCH', '/api/auth/me', {lat: 35, lng: 9})).status, 400);
+  assert.equal((await call('p1', 'PATCH', '/api/auth/me', {governorate: 'Atlantis'})).status, 400);
+  assert.equal((await call('p1', 'PATCH', '/api/auth/me', {governorate: 'Kasserine', emergencyContact: {name: 'Sami', phone: '+216 20 000 111'}})).status, 200);
+  assert.equal((await call('p1', 'PATCH', '/api/auth/me', {emergencyContact: {name: 'X', phone: 'abc'}})).status, 400);
+  assert.equal(JSON.stringify(fs.readFileSync(path.join(process.env.DATA_DIR!, 'db.json'), 'utf-8')).includes('35.1676'), false);
+  ids.homeLab = homeLab;
+});
+
+test('urgent alert: needs a link, notifies doctor with last reading, rate-limited, returns emergency contact', async () => {
+  // p1's link with the doctor was revoked in an earlier test → re-link
+  const l = await call('p1', 'POST', '/api/links', {doctorId: ids.doc});
+  await call('doc', 'POST', `/api/links/${l.data.link.id}/respond`, {accept: true});
+  assert.equal((await call('doc', 'POST', '/api/urgent-alert', {})).status, 403); // patients only
+  const a = await call('p1', 'POST', '/api/urgent-alert', {message: 'Je me sens mal', lat: 35.1, lng: 8.8});
+  assert.equal(a.status, 200);
+  assert.equal(a.data.notifiedDoctors, 1);
+  assert.equal(a.data.emergencyContact.phone, '+216 20 000 111');
+  const msg = (await call('doc', 'GET', `/api/messages/${ids.p1}`)).data.messages.at(-1).text;
+  assert.match(msg, /ALERTE/);
+  assert.match(msg, /Je me sens mal/);
+  assert.match(msg, /mg\/dL/);
+  assert.match(msg, /openstreetmap/); // position shared only because the patient sent it
+  assert.ok((await call('doc', 'GET', '/api/notifications')).data.notifications.some((n: any) => n.type === 'urgent_alert'));
+  assert.equal((await call('p1', 'POST', '/api/urgent-alert', {})).status, 429); // 2-minute guard
+  // without a position, no map link is added
+  const p2 = await call(null, 'POST', '/api/auth/register', {name: 'Patient 3', email: 'p3@x.io', password: 'password123'});
+  tok.p3 = p2.data.token;
+  const lone = await call('p3', 'POST', '/api/urgent-alert', {});
+  assert.equal(lone.data.notifiedDoctors, 0); // no linked doctor: UI tells the patient to call emergency services
+});
+
+test('offline queue: replaying a clientId is idempotent', async () => {
+  const body = {value: 111, context: 'a_jeun', clientId: 'abc-123', measuredAt: new Date(Date.now() - 3600000).toISOString()};
+  const a = await call('p1', 'POST', '/api/glucose', body);
+  const b = await call('p1', 'POST', '/api/glucose', body);
+  assert.equal(a.status, 201);
+  assert.equal(b.status, 200);
+  assert.equal(a.data.reading.id, b.data.reading.id);
+  const all = (await call('p1', 'GET', `/api/patients/${ids.p1}/glucose?days=7`)).data.readings.filter((r: any) => r.clientId === 'abc-123');
+  assert.equal(all.length, 1);
+});
+
+test('home sampling: only if the lab offers it, address required', async () => {
+  const l = await call('doc', 'POST', '/api/lab-requests', {patientId: ids.p1, labId: ids.homeLab, tests: ['HbA1c']});
+  const rid = l.data.request.id;
+  const loginLab = await call(null, 'POST', '/api/auth/login', {email: 'hl@x.io', password: 'password123'});
+  tok.hl = loginLab.data.token;
+  const slots = (await call('p1', 'GET', `/api/labs/${ids.homeLab}/slots`)).data.slots;
+  await call('hl', 'POST', `/api/lab-requests/${rid}/propose`, {slots: [slots[0].start]});
+  const seen = (await call('p1', 'GET', '/api/lab-requests')).data.requests.find((r: any) => r.id === rid);
+  assert.equal(seen.labHomeSampling, true);
+  assert.equal((await call('p1', 'POST', `/api/lab-requests/${rid}/book`, {start: slots[0].start, homeVisit: true, homeAddress: 'rue'})).status, 400);
+  const ok = await call('p1', 'POST', `/api/lab-requests/${rid}/book`, {start: slots[0].start, homeVisit: true, homeAddress: 'Douar Es-Saada, près de la mosquée, Kasserine'});
+  assert.equal(ok.status, 200);
+  assert.match(ok.data.request.homeVisit.address, /Douar/);
+  // a lab without home sampling refuses
+  const l2 = await call('doc', 'POST', '/api/lab-requests', {patientId: ids.p1, labId: ids.lab, tests: ['HbA1c']});
+  const s2 = (await call('p1', 'GET', `/api/labs/${ids.lab}/slots`)).data.slots;
+  await call('lab', 'POST', `/api/lab-requests/${l2.data.request.id}/propose`, {slots: [s2[3].start]});
+  assert.equal((await call('p1', 'POST', `/api/lab-requests/${l2.data.request.id}/book`, {start: s2[3].start, homeVisit: true, homeAddress: 'Adresse complète 12 rue X'})).status, 400);
+});

@@ -19,14 +19,16 @@ import {
 import {AiSummaryPanel} from './AiSummaryPanel';
 import {GlucoseChart} from './GlucoseChart';
 import {ResultsTable, STATUS_LABEL} from './LabRequestsPatient';
+import {ProfilePanel} from './ProfilePanel';
 import {Messaging} from './Messaging';
 import {Badge, Btn, Card, Empty, ErrorLine, Field, Stat, inputCls} from './ui';
 
-export type DoctorTab = 'patients' | 'demandes' | 'messages';
+export type DoctorTab = 'patients' | 'demandes' | 'cabinet' | 'messages';
 
-export function DoctorWorkspace({user, tab, lastEvent, aiEnabled}: {user: AuthUser; tab: DoctorTab; lastEvent: Notification | null; aiEnabled: boolean}) {
+export function DoctorWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}: {user: AuthUser; tab: DoctorTab; lastEvent: Notification | null; aiEnabled: boolean; onUserChange: (u: AuthUser) => void}) {
   const [openPatient, setOpenPatient] = useState<PatientSummaryRow | null>(null);
   if (tab === 'messages') return <Messaging meId={user.id} lastEvent={lastEvent} />;
+  if (tab === 'cabinet') return <ProfilePanel user={user} onUserChange={onUserChange} />;
   if (tab === 'demandes') return <Requests lastEvent={lastEvent} />;
   return openPatient
     ? <PatientDetail row={openPatient} aiEnabled={aiEnabled} lastEvent={lastEvent} onBack={() => setOpenPatient(null)} />

@@ -31,10 +31,14 @@ function user(p: Partial<StoredUser> & Pick<StoredUser, 'role' | 'name' | 'email
   return u;
 }
 
-const doctor = user({role: 'doctor', name: 'Dr Salma Ben Ammar', email: 'doctor@demo.diablink', specialty: 'Endocrinologie – Diabétologie', clinic: 'Cabinet Les Berges du Lac, Tunis'});
-user({role: 'doctor', name: 'Dr Karim Trabelsi', email: 'doctor2@demo.diablink', specialty: 'Médecine générale', clinic: 'Cabinet Ennasr, Ariana'});
-const lab = user({role: 'lab', name: 'Laboratoire Pasteur Lac', email: 'lab@demo.diablink', address: 'Rue du Lac Turkana', city: 'Tunis', schedule: DEFAULT_LAB_SCHEDULE});
-const patient = user({role: 'patient', name: 'Amine Gharbi', email: 'patient@demo.diablink', phone: '+216 20 000 000', profile: {diabetesType: 'type2', birthYear: 1976, targetMin: 70, targetMax: 180}});
+const doctor = user({role: 'doctor', name: 'Dr Salma Ben Ammar', email: 'doctor@demo.diablink', phone: '+216 71 000 001', governorate: 'Tunis', lat: 36.8335, lng: 10.2297, teleconsult: true, specialty: 'Endocrinologie – Diabétologie', clinic: 'Cabinet Les Berges du Lac, Tunis'});
+user({role: 'doctor', name: 'Dr Karim Trabelsi', email: 'doctor2@demo.diablink', phone: '+216 71 000 002', governorate: 'Ariana', lat: 36.8625, lng: 10.1956, teleconsult: false, specialty: 'Médecine générale', clinic: 'Cabinet Ennasr, Ariana'});
+// Synthetic rural-area providers (to demo distance search and teleconsultation)
+user({role: 'doctor', name: 'Dr Hedi Mansouri', email: 'doctor.kasserine@demo.diablink', phone: '+216 77 000 003', governorate: 'Kasserine', lat: 35.1676, lng: 8.8365, teleconsult: true, specialty: 'Médecine générale', clinic: 'Cabinet Centre-ville, Kasserine'});
+user({role: 'doctor', name: 'Dr Rim Jlassi', email: 'doctor.sidibouzid@demo.diablink', phone: '+216 76 000 004', governorate: 'Sidi Bouzid', lat: 35.0382, lng: 9.4849, teleconsult: true, specialty: 'Endocrinologie – Diabétologie', clinic: 'Polyclinique, Sidi Bouzid'});
+user({role: 'lab', name: 'Laboratoire Sidi Bouzid Centre', email: 'lab.sidibouzid@demo.diablink', phone: '+216 76 000 005', address: 'Avenue Habib Bourguiba', city: 'Sidi Bouzid', governorate: 'Sidi Bouzid', lat: 35.0382, lng: 9.4849, homeSampling: true, schedule: DEFAULT_LAB_SCHEDULE});
+const lab = user({role: 'lab', name: 'Laboratoire Pasteur Lac', email: 'lab@demo.diablink', address: 'Rue du Lac Turkana', city: 'Tunis', governorate: 'Tunis', lat: 36.8335, lng: 10.2297, phone: '+216 71 000 006', schedule: DEFAULT_LAB_SCHEDULE});
+const patient = user({role: 'patient', name: 'Amine Gharbi', email: 'patient@demo.diablink', phone: '+216 20 000 000', governorate: 'Kasserine', emergencyContact: {name: 'Sami (fils)', phone: '+216 20 000 111'}, profile: {diabetesType: 'type2', birthYear: 1976, targetMin: 70, targetMax: 180}});
 
 if (!db().links.some((l) => l.patientId === patient.id)) {
   db().links.push({id: id(), patientId: patient.id, doctorId: doctor.id, status: 'accepted', shareMeals: true, createdAt: iso(new Date()), updatedAt: iso(new Date())});
@@ -83,4 +87,5 @@ if (!db().readings.some((r) => r.patientId === patient.id)) {
 
 flushSync();
 console.log('Seed done (synthetic data). Demo logins (password: %s):', PASSWORD);
+console.log('  rural demo: doctor.kasserine@ · doctor.sidibouzid@ · lab.sidibouzid@ (…demo.diablink)');
 console.log('  patient@demo.diablink · doctor@demo.diablink · doctor2@demo.diablink · lab@demo.diablink');

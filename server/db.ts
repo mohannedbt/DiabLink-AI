@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type {
   AccountStatus,
+  EmergencyContact,
   AiSummary,
   GlucoseReading,
   LabRequest,
@@ -33,6 +34,12 @@ export interface StoredUser {
   city?: string;
   schedule?: LabSchedule;
   profile?: PatientProfile;
+  governorate?: string;
+  lat?: number;
+  lng?: number;
+  teleconsult?: boolean;
+  homeSampling?: boolean;
+  emergencyContact?: EmergencyContact;
 }
 
 export interface StoredLink {
@@ -89,20 +96,23 @@ export function db(): Schema {
   return cache;
 }
 
-/** Atomic (tmp + rename), coalesced write. Call after every mutation. */
+/** Atomic (tmp + rename), coalesced and strictly sequential: one write+rename at a time. */
 export function save(): void {
   dirty = true;
   if (writing) return;
   writing = true;
-  setImmediate(function flush() {
-    dirty = false;
-    const tmp = `${DB_FILE}.tmp`;
-    fs.writeFile(tmp, JSON.stringify(cache), (err) => {
-      if (err) console.error('db write failed', err);
-      else fs.rename(tmp, DB_FILE, (e) => e && console.error('db rename failed', e));
-      if (dirty) flush();
-      else writing = false;
-    });
+  setImmediate(async function flush() {
+    while (dirty) {
+      dirty = false;
+      const tmp = `${DB_FILE}.tmp`;
+      try {
+        await fs.promises.writeFile(tmp, JSON.stringify(cache));
+        await fs.promises.rename(tmp, DB_FILE);
+      } catch (err) {
+        console.error('db write failed', err);
+      }
+    }
+    writing = false;
   });
 }
 

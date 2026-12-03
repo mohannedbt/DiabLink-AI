@@ -11,6 +11,17 @@ export interface PatientProfile {
   targetMax: number;
 }
 
+export const GOVERNORATES = [
+  'Tunis', 'Ariana', 'Ben Arous', 'Manouba', 'Nabeul', 'Zaghouan', 'Bizerte', 'Béja',
+  'Jendouba', 'Le Kef', 'Siliana', 'Sousse', 'Monastir', 'Mahdia', 'Sfax', 'Kairouan',
+  'Kasserine', 'Sidi Bouzid', 'Gabès', 'Médenine', 'Tataouine', 'Gafsa', 'Tozeur', 'Kébili',
+] as const;
+
+export interface EmergencyContact {
+  name: string;
+  phone: string;
+}
+
 export interface AuthUser {
   id: string;
   role: UserRole;
@@ -19,14 +30,22 @@ export interface AuthUser {
   phone?: string;
   status: AccountStatus;
   createdAt: string;
+  governorate?: string;
+  /** Practice/lab coordinates (public). A patient's position is never stored. */
+  lat?: number;
+  lng?: number;
   // doctor
+  teleconsult?: boolean;
   specialty?: string;
   clinic?: string;
   // lab
   address?: string;
   city?: string;
   schedule?: LabSchedule;
+  /** Lab offers sampling at the patient's home (rural access). */
+  homeSampling?: boolean;
   // patient
+  emergencyContact?: EmergencyContact;
   profile?: PatientProfile;
 }
 
@@ -39,6 +58,14 @@ export interface DirectoryEntry {
   clinic?: string;
   address?: string;
   city?: string;
+  governorate?: string;
+  phone?: string;
+  lat?: number;
+  lng?: number;
+  teleconsult?: boolean;
+  homeSampling?: boolean;
+  /** Present when the search was given a position. */
+  distanceKm?: number;
 }
 
 // ---------- Care links (consent) ----------
@@ -85,6 +112,8 @@ export interface GlucoseReading {
   measuredAt: string;
   note: string;
   symptoms: string[];
+  /** Client-generated id so offline-queued readings sync exactly once. */
+  clientId?: string;
   createdAt: string;
 }
 
@@ -220,7 +249,8 @@ export interface Notification {
     | 'lab_booked'
     | 'lab_confirmed'
     | 'lab_results'
-    | 'lab_cancelled';
+    | 'lab_cancelled'
+    | 'urgent_alert';
   title: string;
   body: string;
   refId: string | null;
@@ -292,6 +322,9 @@ export interface LabRequest {
   tests: string[];
   notes: string;
   fasting: boolean;
+  /** Set by the patient when booking, if the lab offers home sampling. */
+  homeVisit: {address: string} | null;
+  labHomeSampling?: boolean;
   status: LabRequestStatus;
   proposedSlots: LabSlot[];
   /** Slot the patient picked (awaiting lab confirmation) / confirmed appointment. */
