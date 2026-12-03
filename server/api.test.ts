@@ -192,7 +192,10 @@ test('nearby search: sorted by distance, filters, position never stored', async 
   const within = (await call('p1', 'GET', '/api/directory?role=doctor&lat=35.1676&lng=8.8365&maxKm=50')).data.entries.map((e: any) => e.id);
   assert.ok(within.includes(near) && !within.includes(far));
   assert.deepEqual((await call('p1', 'GET', '/api/directory?role=doctor&teleconsult=1&governorate=Kasserine')).data.entries.map((e: any) => e.id), [near]);
-  assert.deepEqual((await call('p1', 'GET', '/api/directory?role=lab&homeSampling=1')).data.entries.map((e: any) => e.id), [homeLab]);
+  const homeLabs = (await call('p1', 'GET', '/api/directory?role=lab&homeSampling=1')).data.entries;
+  assert.equal(homeLabs[0].id, homeLab); // platform account first
+  assert.equal(homeLabs[0].bookable, true);
+  assert.deepEqual(homeLabs.slice(1).map((e: any) => [e.bookable, e.verified]), [[false, false]]); // the one annuaire lab that says so
   assert.equal((await call('p1', 'GET', '/api/directory?lat=999&lng=0')).status, 400);
 
   // a patient's position is never stored
@@ -256,4 +259,37 @@ test('home sampling: only if the lab offers it, address required', async () => {
   const s2 = (await call('p1', 'GET', `/api/labs/${ids.lab}/slots`)).data.slots;
   await call('lab', 'POST', `/api/lab-requests/${l2.data.request.id}/propose`, {slots: [s2[3].start]});
   assert.equal((await call('p1', 'POST', `/api/lab-requests/${l2.data.request.id}/book`, {start: s2[3].start, homeVisit: true, homeAddress: 'Adresse complète 12 rue X'})).status, 400);
+});
+
+// ---------------------------------------------------------------- public pages & annuaire
+test('public annuaire: no login, 27 labs, searchable in Arabic and Latin, approximate distances', async () => {
+  const all = await call(null, 'GET', '/api/public/labs');
+  assert.equal(all.status, 200);
+  assert.equal(all.data.total, 27);
+  assert.equal(all.data.entries.length, 27); // only annuaire listings: registered accounts are not public
+  assert.ok(all.data.entries.every((e: any) => e.bookable === false && e.verified === false && e.approxLocation === true));
+  assert.match(all.data.note, /CNAM/);
+  assert.equal((await call(null, 'GET', '/api/public/labs?governorate=Sfax')).data.entries.length, 5);
+  assert.equal((await call(null, 'GET', `/api/public/labs?q=${encodeURIComponent('النيفر')}`)).data.entries.length, 1);
+  assert.equal((await call(null, 'GET', '/api/public/labs?q=labydis')).data.entries.length, 1);
+  const home = (await call(null, 'GET', '/api/public/labs?homeSampling=1')).data.entries;
+  assert.deepEqual(home.map((e: any) => e.id), ['annuaire-07']);
+  // from Sousse centre, a Sousse lab comes first, a Sfax lab is farther than a Monastir lab
+  const near = (await call(null, 'GET', '/api/public/labs?lat=35.8256&lng=10.6084')).data.entries;
+  assert.equal(near[0].governorate, 'Sousse');
+  const d = (g: string) => near.find((e: any) => e.governorate === g).distanceKm;
+  assert.ok(d('Monastir') < d('Sfax') && d('Sfax') < d('Gafsa') + 200);
+  assert.equal((await call(null, 'GET', '/api/public/labs?lat=999&lng=1')).status, 400);
+  // doctor searches never include labs listings; annuaire labs cannot receive prescriptions
+  assert.equal((await call('p1', 'GET', '/api/directory?role=doctor')).data.entries.some((e: any) => String(e.id).startsWith('annuaire')), false);
+  assert.equal((await call('doc', 'POST', '/api/lab-requests', {patientId: ids.p1, labId: 'annuaire-01', tests: ['HbA1c']})).status, 404);
+});
+
+test('public guide & emergency numbers are readable without an account; private data is not', async () => {
+  const g = await call(null, 'GET', '/api/public/guide');
+  assert.equal(g.status, 200);
+  assert.ok(g.data.guide.sections.some((s: any) => s.id === 'hypoglycemie'));
+  assert.equal(g.data.emergency.numbers[0].number, '190');
+  assert.equal((await call(null, 'GET', '/api/directory')).status, 401);
+  assert.equal((await call(null, 'GET', `/api/patients/${ids.p1}/glucose`)).status, 401);
 });

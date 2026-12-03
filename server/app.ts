@@ -37,7 +37,7 @@ import {
 import {UPLOADS_DIR, db, save, type StoredLink, type StoredUser} from './db.ts';
 import {distanceKm, validCoords} from './geo.ts';
 import {freeSlots, hhmmValid, slotLoad} from './labSlots.ts';
-import {reference, referenceFoods} from './reference.ts';
+import {labsNote, reference, referenceFoods, referenceLabs} from './reference.ts';
 import {computeStats} from './stats.ts';
 
 const id = () => crypto.randomUUID();
@@ -333,51 +333,76 @@ export function createApiApp() {
 
   // ---------- directory ----------
   /**
-   * Provider search. Optional query: role, q, specialty, governorate, teleconsult=1, homeSampling=1,
-   * lat+lng (+maxKm). The caller's position is used for this request only and is never stored.
+   * Provider search over registered accounts and (for labs) the call-only annuaire.
+   * Optional query: role, q, specialty, governorate, teleconsult=1, homeSampling=1, lat+lng (+maxKm).
+   * The caller's position is used for this request only and is never stored.
    */
-  app.get('/api/directory', guard(), h((req, res) => {
-    const role = req.query.role === 'doctor' || req.query.role === 'lab' ? req.query.role : null;
-    const q = str(req.query.q, 60).toLowerCase();
-    const spec = str(req.query.specialty, 60).toLowerCase();
-    const gov = str(req.query.governorate, 40);
-    const here = {lat: Number(req.query.lat), lng: Number(req.query.lng)};
-    const hasPos = req.query.lat !== undefined && validCoords(here.lat, here.lng);
-    if (req.query.lat !== undefined && !hasPos) throw bad('Position invalide.');
-    const maxKm = Number(req.query.maxKm) > 0 ? Number(req.query.maxKm) : Infinity;
+  function searchDirectory(query: express.Request['query'], includeRegistered: boolean): DirectoryEntry[] {
+    const role = query.role === 'doctor' || query.role === 'lab' ? query.role : null;
+    const q = str(query.q, 60).toLowerCase();
+    const spec = str(query.specialty, 60).toLowerCase();
+    const gov = str(query.governorate, 40);
+    const here = {lat: Number(query.lat), lng: Number(query.lng)};
+    const hasPos = query.lat !== undefined && validCoords(here.lat, here.lng);
+    if (query.lat !== undefined && !hasPos) throw bad('Position invalide.');
+    const maxKm = Number(query.maxKm) > 0 ? Number(query.maxKm) : Infinity;
+    const dist = (lat?: number, lng?: number) =>
+      hasPos && validCoords(lat, lng) ? Math.round(distanceKm(here, {lat: lat!, lng: lng!}) * 10) / 10 : undefined;
 
-    let entries: DirectoryEntry[] = db()
-      .users.filter((u) => (u.role === 'doctor' || u.role === 'lab') && u.status === 'active')
-      .filter((u) => !role || u.role === role)
-      .filter((u) => !q || `${u.name} ${u.clinic ?? ''} ${u.city ?? ''}`.toLowerCase().includes(q))
-      .filter((u) => !spec || (u.specialty ?? '').toLowerCase().includes(spec))
-      .filter((u) => !gov || u.governorate === gov)
-      .filter((u) => req.query.teleconsult !== '1' || u.teleconsult)
-      .filter((u) => req.query.homeSampling !== '1' || u.homeSampling)
-      .map((u) => ({
-        id: u.id,
-        name: u.name,
-        role: u.role as 'doctor' | 'lab',
-        specialty: u.specialty,
-        clinic: u.clinic,
-        address: u.address,
-        city: u.city,
-        governorate: u.governorate,
-        phone: u.phone,
-        lat: u.lat,
-        lng: u.lng,
-        teleconsult: u.teleconsult,
-        homeSampling: u.homeSampling,
-        distanceKm: hasPos && validCoords(u.lat, u.lng) ? Math.round(distanceKm(here, {lat: u.lat!, lng: u.lng!}) * 10) / 10 : undefined,
-      }));
+    const registered: DirectoryEntry[] = includeRegistered
+      ? db()
+          .users.filter((u) => (u.role === 'doctor' || u.role === 'lab') && u.status === 'active')
+          .filter((u) => !role || u.role === role)
+          .filter((u) => !q || `${u.name} ${u.clinic ?? ''} ${u.city ?? ''}`.toLowerCase().includes(q))
+          .filter((u) => !spec || (u.specialty ?? '').toLowerCase().includes(spec))
+          .filter((u) => !gov || u.governorate === gov)
+          .filter((u) => query.teleconsult !== '1' || u.teleconsult)
+          .filter((u) => query.homeSampling !== '1' || u.homeSampling)
+          .map((u) => ({
+            id: u.id, name: u.name, role: u.role as 'doctor' | 'lab', specialty: u.specialty, clinic: u.clinic,
+            address: u.address, city: u.city, governorate: u.governorate, phone: u.phone,
+            phones: u.phone ? [u.phone] : undefined, lat: u.lat, lng: u.lng, teleconsult: u.teleconsult,
+            homeSampling: u.homeSampling, bookable: true, demo: u.normalizedEmail.endsWith('@demo.diablink'),
+            distanceKm: dist(u.lat, u.lng),
+          }))
+      : [];
+
+    // Annuaire listings are labs only, and cannot match doctor-specific filters.
+    const listings: DirectoryEntry[] =
+      role === 'doctor' || spec || query.teleconsult === '1'
+        ? []
+        : referenceLabs()
+            .filter((l) => !q || `${l.name} ${l.nameLatin ?? ''} ${l.address} ${l.city}`.toLowerCase().includes(q))
+            .filter((l) => !gov || l.governorate === gov)
+            .filter((l) => query.homeSampling !== '1' || l.homeSampling)
+            .map((l) => ({
+              id: l.id, name: l.name, nameLatin: l.nameLatin, role: 'lab' as const, address: l.address, city: l.city,
+              governorate: l.governorate, phone: l.phones[0], phones: l.phones, lat: l.lat, lng: l.lng,
+              approxLocation: l.approxLocation, homeSampling: l.homeSampling, verified: l.verified, bookable: false,
+              distanceKm: dist(l.lat, l.lng),
+            }));
+
+    let entries = [...registered, ...listings];
     if (hasPos) {
       entries = entries.filter((e) => e.distanceKm === undefined || e.distanceKm <= maxKm);
-      // nearest first; providers without coordinates go last
-      entries.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+      // nearest first; platform accounts win ties; entries without coordinates go last
+      entries.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity) || Number(!!b.bookable) - Number(!!a.bookable));
     } else {
-      entries.sort((a, b) => a.name.localeCompare(b.name));
+      entries.sort((a, b) => Number(!!b.bookable) - Number(!!a.bookable) || a.name.localeCompare(b.name, 'fr'));
     }
-    res.json({entries});
+    return entries;
+  }
+
+  app.get('/api/directory', guard(), h((req, res) => {
+    res.json({entries: searchDirectory(req.query, true), note: labsNote()});
+  }));
+
+  // ---------- public, no login (non-personal, sourced or informational content) ----------
+  app.get('/api/public/labs', h((req, res) => {
+    res.json({entries: searchDirectory({...req.query, role: 'lab'}, false), note: labsNote(), total: referenceLabs().length});
+  }));
+  app.get('/api/public/guide', h((_req, res) => {
+    res.json({guide: reference('guide.json'), emergency: reference('emergency.json')});
   }));
 
   // ---------- care links (consent) ----------

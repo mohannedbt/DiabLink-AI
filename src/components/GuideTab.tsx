@@ -1,6 +1,6 @@
 import {AlertTriangle} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import {request} from '../lib/api';
+import {api} from '../lib/api';
 import {Card, Empty} from './ui';
 
 interface Guide {
@@ -11,7 +11,7 @@ interface Guide {
 
 export function useGuide() {
   const [guide, setGuide] = useState<Guide | null>(null);
-  useEffect(() => { request<{guide: Guide | null}>('/api/reference').then((r) => setGuide(r.guide)).catch(() => {}); }, []);
+  useEffect(() => { api.publicGuide().then((r) => setGuide(r.guide as Guide | null)).catch(() => {}); }, []);
   return guide;
 }
 

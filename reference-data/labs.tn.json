@@ -1,5 +1,395 @@
 {
-  "_comment": "VIDE VOLONTAIREMENT. Laboratoires réels (avec leur accord) pour remplacer les comptes de démo. Les labos sont créés par l'admin (POST /api/admin/users) à partir de ces fiches.",
-  "_example_entry": {"name": "…", "address": "…", "city": "…", "governorate": "…", "lat": 0, "lng": 0, "phone": "…", "homeSampling": false, "openDays": [1,2,3,4,5,6], "opensAt": "HH:MM", "closesAt": "HH:MM", "slotMinutes": 15, "capacity": 2, "source": "obligatoire"},
-  "labs": []
+ "_comment": "Annuaire de laboratoires fourni par l'équipe (medical_labs_tunisia_directory-v3.pdf), transcrit à la main. NON VÉRIFIÉ : le PDF source se termine par un avertissement de type IA ; vérifier numéros/adresses par échantillon. Le PDF ne donne ni horaires, ni coordonnées GPS, ni conventionnement CNAM : 'lat/lng' sont le CENTRE APPROXIMATIF du quartier/ville (approxLocation=true), pas la position du labo. 'homeSampling' n'est renseigné que lorsque le PDF le dit (1 labo) ; absent = inconnu. Les noms arabes sont conservés tels quels.",
+ "source": "medical_labs_tunisia_directory-v3.pdf (fichier de l'équipe)",
+ "note": "Il est conseillé de contacter le laboratoire à l'avance pour confirmer les horaires, la disponibilité du prélèvement à domicile et les conventions avec la CNAM (indication du document source).",
+ "labs": [
+  {
+   "id": "annuaire-01",
+   "name": "مخبر علي النيفر",
+   "nameLatin": "Labo Ali Enneifer",
+   "address": "4 شارع الولايات المتحدة، تونس البلفيدير",
+   "city": "Belvédère",
+   "governorate": "Tunis",
+   "phones": [
+    "71 801 000"
+   ],
+   "lat": 36.82,
+   "lng": 10.178,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-02",
+   "name": "مخبر د. مريم شليفة ضيف الله",
+   "address": "المركب الطبي بلازا، 21 شارع البيئة، العوينة",
+   "city": "El Aouina",
+   "governorate": "Tunis",
+   "phones": [
+    "23 922 926"
+   ],
+   "lat": 36.8606,
+   "lng": 10.2539,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-03",
+   "name": "مخبر د. رضا خوجة الخيل",
+   "nameLatin": "DUOLAB KJ",
+   "address": "6 نهج الجزائر، الطابق الأول، تونس المركز",
+   "city": "Tunis",
+   "governorate": "Tunis",
+   "phones": [
+    "71 349 223"
+   ],
+   "lat": 36.8065,
+   "lng": 10.1815,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-04",
+   "name": "مخبر د. كريم الفراتي",
+   "address": "24 شارع باب جديد، تونس",
+   "city": "Tunis",
+   "governorate": "Tunis",
+   "phones": [
+    "71 252 025"
+   ],
+   "lat": 36.8065,
+   "lng": 10.1815,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-05",
+   "name": "مخبر د. طه الجوادي",
+   "address": "5 شارع الطاهر بن عمار، المنار 2، تونس",
+   "city": "El Manar",
+   "governorate": "Tunis",
+   "phones": [
+    "27 930 900"
+   ],
+   "lat": 36.838,
+   "lng": 10.156,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-06",
+   "name": "مخبر بن لكحل هوغيت",
+   "address": "6 نهج إنجلترا، باب بحر، تونس",
+   "city": "Tunis",
+   "governorate": "Tunis",
+   "phones": [
+    "71 240 776"
+   ],
+   "lat": 36.8065,
+   "lng": 10.1815,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-07",
+   "name": "مخبر حي الواحات (للسحب المنزلي)",
+   "address": "المركز الطبي الأنوار، شارع البيئة، حي الواحات العوينة",
+   "city": "El Aouina",
+   "governorate": "Tunis",
+   "phones": [
+    "94 567 818",
+    "36 721 900"
+   ],
+   "lat": 36.8606,
+   "lng": 10.2539,
+   "approxLocation": true,
+   "homeSampling": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-08",
+   "name": "مخبر د. أسماء كشريد",
+   "address": "المركز الطبي إيريس، الطابق M، النصر 2، أريانة",
+   "city": "Ennasr",
+   "governorate": "Ariana",
+   "phones": [
+    "70 551 651",
+    "99 326 222"
+   ],
+   "lat": 36.8686,
+   "lng": 10.1668,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-09",
+   "name": "مخبر د. أسمهانة العماري عابد",
+   "address": "2 شارع 1 جوان، مركز ابن رشد الطبي، مقرين، بن عروس",
+   "city": "Mégrine",
+   "governorate": "Ben Arous",
+   "phones": [
+    "71 434 200"
+   ],
+   "lat": 36.769,
+   "lng": 10.233,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-10",
+   "name": "مخبر د. منير بلليل",
+   "address": "44 شارع الحبيب بورقيبة، الزهراء، بن عروس",
+   "city": "La Zahra",
+   "governorate": "Ben Arous",
+   "phones": [
+    "71 450 810"
+   ],
+   "lat": 36.741,
+   "lng": 10.297,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-11",
+   "name": "مخبر د. زكية العروجي",
+   "address": "6 شارع عبد الله فرحات، الطابق الثاني، رادس، بن عروس",
+   "city": "Radès",
+   "governorate": "Ben Arous",
+   "phones": [
+    "71 440 920"
+   ],
+   "lat": 36.7667,
+   "lng": 10.275,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-12",
+   "name": "مخبر د. عزة التركي",
+   "address": "المركب الطبي أحمد، طريق العين كلم 2.5، صفاقس",
+   "city": "Sfax",
+   "governorate": "Sfax",
+   "phones": [
+    "74 450 060"
+   ],
+   "lat": 34.7406,
+   "lng": 10.7603,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-13",
+   "name": "مخبر د. زياد عبيد",
+   "address": "طريق قرمدة كلم 3.5 (بجانب صحة شمس)، صفاقس",
+   "city": "Sfax",
+   "governorate": "Sfax",
+   "phones": [
+    "74 261 444"
+   ],
+   "lat": 34.7406,
+   "lng": 10.7603,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-14",
+   "name": "مخبر د. شامة المزغني بن صالح",
+   "address": "المركب الطبي الكريم، طريق تنيور كلم 2، صفاقس",
+   "city": "Sfax",
+   "governorate": "Sfax",
+   "phones": [
+    "51 889 000"
+   ],
+   "lat": 34.7406,
+   "lng": 10.7603,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-15",
+   "name": "مخبر عيّازة للتحاليل الطبية",
+   "address": "وسط مدينة صفاقس، صفاقس",
+   "city": "Sfax",
+   "governorate": "Sfax",
+   "phones": [
+    "74 401 660"
+   ],
+   "lat": 34.7406,
+   "lng": 10.7603,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-16",
+   "name": "مخبر طريق المطار",
+   "address": "طريق المطار، صفاقس",
+   "city": "Sfax",
+   "governorate": "Sfax",
+   "phones": [
+    "74 217 000"
+   ],
+   "lat": 34.7406,
+   "lng": 10.7603,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-17",
+   "name": "مخبر د. نوفل النابلي",
+   "address": "العمارة الطبية السلام (بجانب مصحة السلام)، شارع اتحاد المغرب العربي، سوسة",
+   "city": "Sousse",
+   "governorate": "Sousse",
+   "phones": [
+    "73 228 040"
+   ],
+   "lat": 35.8256,
+   "lng": 10.6084,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-18",
+   "name": "مخبر د. إسكندر العبيدي",
+   "nameLatin": "LABYDIS",
+   "address": "عمارة غولدن سنتر، أمام مصحة اليسر، شارع ابن الجزار، سوسة",
+   "city": "Sousse",
+   "governorate": "Sousse",
+   "phones": [
+    "70 296 613"
+   ],
+   "lat": 35.8256,
+   "lng": 10.6084,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-19",
+   "name": "مخبر د. هاجر بن فرحات كريم",
+   "address": "عمارة عرنز (فوق UBCI)، طريق تونس، حمام سوسة",
+   "city": "Hammam Sousse",
+   "governorate": "Sousse",
+   "phones": [
+    "95 334 421"
+   ],
+   "lat": 35.861,
+   "lng": 10.599,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-20",
+   "name": "مخبر بيو قداس",
+   "nameLatin": "Bio Gaddas",
+   "address": "1 نهج مصر، طريق الشاطئ، حمام سوسة",
+   "city": "Hammam Sousse",
+   "governorate": "Sousse",
+   "phones": [
+    "98 639 686"
+   ],
+   "lat": 35.861,
+   "lng": 10.599,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-21",
+   "name": "مخبر التحاليل الطبية سوسة المركز",
+   "address": "وسط مدينة سوسة، سوسة",
+   "city": "Sousse",
+   "governorate": "Sousse",
+   "phones": [
+    "73 228 955"
+   ],
+   "lat": 35.8256,
+   "lng": 10.6084,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-22",
+   "name": "مخبر د. قمر جراح بشير",
+   "address": "عمارة المنستير الطبية، شارع المجاهد الأكبر، طريق القيروان، المنستير",
+   "city": "Monastir",
+   "governorate": "Monastir",
+   "phones": [
+    "73 466 837",
+    "94 273 599"
+   ],
+   "lat": 35.7643,
+   "lng": 10.8113,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-23",
+   "name": "مخبر سالم بن حسن",
+   "address": "نهج 18 جانفي، المنستير",
+   "city": "Monastir",
+   "governorate": "Monastir",
+   "phones": [
+    "73 460 274",
+    "73 425 888"
+   ],
+   "lat": 35.7643,
+   "lng": 10.8113,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-24",
+   "name": "مخبر د. مديحة رمضان",
+   "address": "102 شارع محمد علي، مفترق العرقي، قابس المدينة",
+   "city": "Gabès",
+   "governorate": "Gabès",
+   "phones": [
+    "75 265 458",
+    "94 108 408"
+   ],
+   "lat": 33.8815,
+   "lng": 10.0982,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-25",
+   "name": "مخبر د. محمد باشا",
+   "address": "154 شارع محمد علي، قابس",
+   "city": "Gabès",
+   "governorate": "Gabès",
+   "phones": [
+    "75 265 814"
+   ],
+   "lat": 33.8815,
+   "lng": 10.0982,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-26",
+   "name": "مخبر د. عبد النبي الشيحي",
+   "address": "39 نهج محمد علي الحامي، قفصة المدينة",
+   "city": "Gafsa",
+   "governorate": "Gafsa",
+   "phones": [
+    "76 224 110"
+   ],
+   "lat": 34.425,
+   "lng": 8.7842,
+   "approxLocation": true,
+   "verified": false
+  },
+  {
+   "id": "annuaire-27",
+   "name": "مخبر د. فاطمة قوادر بن علية",
+   "address": "نهج الحكيم (بجانب صيدلية غربية)، الدوالي، قفصة",
+   "city": "Gafsa",
+   "governorate": "Gafsa",
+   "phones": [
+    "76 201 550"
+   ],
+   "lat": 34.425,
+   "lng": 8.7842,
+   "approxLocation": true,
+   "verified": false
+  }
+ ]
 }

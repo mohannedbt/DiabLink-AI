@@ -1,9 +1,11 @@
 # DiabLink AI — Répartition du travail et tâches restantes
 
 ## 1. Où en est-on
-**Terminé (testé : `npm test` → 15/15, `npm run lint` et `npm run build` passent)** : authentification et rôles, consentement patient↔médecin, glycémies + statistiques réelles, repas + analyse photo Gemini, résumé IA avec garde-fous, messagerie temps réel, prescription d'analyses → créneaux → rendez-vous → résultats, recherche de médecins/labos par distance, écran Urgence + alerte au médecin, saisie hors ligne + PWA, prélèvement à domicile, onglet Guide sourcé, espaces **Patient** et **Médecin**, **toute l'API** (44 routes) y compris pour Labo et Admin.
+**Terminé (testé : `npm test` → 17/17 ; `npm run qa` → 29/29 dans un vrai navigateur ; `npm run lint` et `npm run build` passent)** : authentification et rôles, consentement patient↔médecin, glycémies + statistiques réelles, repas + analyse photo Gemini, résumé IA avec garde-fous, messagerie temps réel, prescription d'analyses → créneaux → rendez-vous → résultats, recherche de médecins/labos par distance, écran Urgence + alerte au médecin, saisie hors ligne + PWA, prélèvement à domicile, onglet Guide sourcé, espaces **Patient** et **Médecin**, **toute l'API** (46 routes), un site public (accueil, guide, annuaire de 27 laboratoires, urgence), le logo et la charte (`brand/`) y compris pour Labo et Admin.
 
-**Jamais vérifié (à faire en priorité, voir tâche D1)** : le front n'a été contrôlé que par compilation, build et rendu de la page d'accueil. Aucun parcours cliqué dans un vrai navigateur, aucun test sur téléphone, aucun appel Gemini réel (pas de clé), géolocalisation et hors-ligne non testés sur appareil.
+**Vérifié dans un vrai navigateur (`npm run qa`)** : pages publiques, parcours patient (saisie, unités, mesure basse, hors ligne, urgence, recherche GPS, annuaire, profil, guide, repas, résumé), médecin (liste, fiche, alerte reçue, prescription), réservation à domicile, résultats en direct, absence de débordement sur téléphone. **Les écrans Laboratoire et Administrateur n'existent pas encore** (le test pilote le labo par l'API).
+
+**Jamais vérifié** : téléphones physiques ; géolocalisation et hors-ligne sur appareil réel et en HTTPS ; appels Gemini réels (pas de clé) ; accessibilité ; charge.
 
 ## 2. Rôles
 | Rôle | Qui | Responsabilité |
@@ -19,9 +21,10 @@ cp .env.example .env          # GEMINI_API_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
 npm run seed                  # comptes de démo FICTIFS, mot de passe Demo12345!
 npm run dev                   # http://localhost:3000
 npm test && npm run lint      # doivent rester verts avant chaque commit
+npm run build && NODE_ENV=production PORT=3150 npm start &   # puis : npm run qa  (test navigateur ; Chrome requis)
 ```
 Comptes démo : `patient@`, `doctor@`, `doctor2@`, `lab@`, `doctor.kasserine@`, `doctor.sidibouzid@`, `lab.sidibouzid@demo.diablink`. L'admin est créé depuis `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
-Plan du dépôt : `server/` (API : `app.ts` routes, `db.ts` stockage, `stats.ts`, `ai.ts`, `labSlots.ts`, `geo.ts`), `src/components/` (écrans), `src/lib/api.ts` (client typé de toute l'API), `src/types/diablink.ts` (types partagés client/serveur), `reference-data/` (données médicales).
+Plan du dépôt : `brand/` (logo SVG/PNG), `qa/` (test navigateur), `server/` (API : `app.ts` routes, `db.ts` stockage, `stats.ts`, `ai.ts`, `labSlots.ts`, `geo.ts`), `src/components/` (écrans), `src/lib/api.ts` (client typé de toute l'API), `src/types/diablink.ts` (types partagés client/serveur), `reference-data/` (données médicales).
 Règles : composants de base dans `components/ui.tsx` ; ne jamais afficher de contenu médical à l'admin ; aucune phrase de diagnostic/dose ; un commit par tâche ; ajouter un test API si vous touchez au serveur.
 
 ## 4. Tableau des tâches
@@ -31,7 +34,8 @@ Règles : composants de base dans `components/ui.tsx` ; ne jamais afficher de co
 | A | Écran laboratoire | Facile (UI) | Dév partenaire | 3–4 h |
 | B | Écran administrateur | Facile (UI) | Dév partenaire | 2–3 h |
 | C | Collecte des données médicales | — | Référente | voir son document |
-| D1 | **Passe QA navigateur + correction des bugs** | Moyen | Dév partenaire + Lead | 3–5 h |
+| D1 | **QA sur téléphones réels + étendre `npm run qa`** (écrans labo/admin une fois faits) | Moyen | Dév partenaire + Lead | 2–3 h |
+| D7 | **Vérifier l'annuaire de laboratoires** (appels par échantillon, horaires, GPS, régions rurales) | Moyen | Référente + Lead | 3–4 h |
 | D2 | Brancher les données de la référente dans le code | Moyen | Dév partenaire | 2–3 h |
 | D3 | HbA1c/résultats labo intégrés au suivi (graphique) | Moyen | Dév partenaire | 2–3 h |
 | D4 | Rapport PDF imprimable pour le médecin | Moyen | Dév partenaire | 3 h |
@@ -69,14 +73,14 @@ Props : `{user, tab: 'demandes' | 'horaires', lastEvent}` (`lastEvent` change à
 2. Tableau des comptes : `api.adminUsers('doctor' | 'lab' | 'patient')` en onglets ; Suspendre/Réactiver `api.adminUpdateUser(id, {status})` ; réinitialiser le mot de passe `api.adminUpdateUser(id, {password})` (≥ 8 caractères).
 3. Formulaire « Créer un médecin / laboratoire » : `api.adminCreateUser({role, name, email, password, phone?, governorate?, lat?, lng?, teleconsult?, homeSampling?, specialty?, clinic?, address?, city?})`. Gouvernorats : `GOVERNORATES` (`types/diablink.ts`) ; bouton « ma position » : `locate()` (`lib/geo.ts`).
 
-### D1 — Passe QA navigateur (la plus importante)
-Suivre le **script de démonstration** du rapport (section 14) en entier, sur ordinateur **et** sur téléphone (Chrome Android). Noter chaque défaut (écran, étape, attendu/obtenu), corriger les bloquants. Vérifier en plus : hors ligne (mode avion → saisir une mesure → réseau → synchronisée), géolocalisation (exige HTTPS hors `localhost`), refus de position, textes tronqués, boutons trop petits au pouce, contraste.
-*Critère :* le parcours complet se déroule sans erreur console ni écran blanc.
+### D1 — QA sur appareils réels (le gros est déjà automatisé)
+`npm run qa` (fichier `qa/browser-qa.mjs`, documenté en tête de fichier) déroule 29 contrôles dans Chrome. Reste : (1) l'exécuter sur **un vrai téléphone Android** en HTTPS (géolocalisation réelle, mode avion réel, installation PWA, clavier mobile) en suivant le script de démonstration du rapport ; (2) **remplacer les étapes « labo par l'API »** du script par de vraies actions d'interface dès que la tâche A est faite ; (3) ajouter un parcours admin (tâche B) ; (4) noter les défauts (écran, étape, attendu/obtenu) et corriger les bloquants.
+*Critère :* parcours complet sans erreur console ni écran blanc sur téléphone, `npm run qa` toujours vert.
 
 ### D2 — Brancher les données de la référente
 - `reference-data/glucose-thresholds.json` → `server/stats.ts` : remplacer les valeurs codées en dur (54, 250, CV 36 %, cible TIR, variation 20) par des paramètres lus via `reference()` ; si le fichier est vide, ne pas afficher les alertes concernées. Ajouter un test.
 - `reference-data/lab-tests.json` → préremplir unité/valeurs de référence dans le formulaire de résultats (tâche A).
-- `reference-data/labs.tn.json` / médecins réels → script `server/import-providers.ts` qui crée les comptes via la même logique que `POST /api/admin/users`.
+- `reference-data/labs.tn.json` contient déjà l'**annuaire de 27 laboratoires** (consultation et appel uniquement, déjà branché dans la recherche et la page publique). **Ne pas** les transformer en comptes sans l'accord du laboratoire ; pour un laboratoire partenaire, le créer via l'écran admin (tâche B), avec horaires et GPS vérifiés. Médecins réels : même principe.
 - `meal-guidelines.json` est déjà affiché (`MealGuidelines.tsx`) quand `profiles` n'est pas vide ; choisir le profil selon `user.profile.diabetesType`.
 
 ### D3 — Résultats labo dans le suivi (Annexe, étape 7 « intégrés au suivi »)
@@ -110,4 +114,4 @@ Extraire les textes en dictionnaire `fr`/`ar`, `dir="rtl"`, textes médicaux tra
 Dépendent de données (référente) ou d'un prestataire externe ; ne pas démarrer avant d'avoir la source.
 
 ## 6. Critères de fin communs
-`npm run lint`, `npm test`, `npm run build` verts ; parcours démo complet sans erreur ; aucune valeur médicale introduite sans source ; documentation mise à jour.
+`npm run lint`, `npm test`, `npm run build` et `npm run qa` verts ; parcours démo complet sans erreur ; aucune valeur médicale introduite sans source ; documentation mise à jour.

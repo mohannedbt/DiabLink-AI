@@ -25,7 +25,7 @@ export function Btn({variant = 'primary', loading, className = '', children, ...
     <button
       {...p}
       disabled={p.disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition disabled:opacity-50 cursor-pointer ${v} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition disabled:opacity-50 cursor-pointer ${v} ${className}`}
     >
       {loading && <Loader2 className="w-4 h-4 animate-spin" />}
       {children}

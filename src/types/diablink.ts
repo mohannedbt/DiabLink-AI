@@ -66,6 +66,16 @@ export interface DirectoryEntry {
   homeSampling?: boolean;
   /** Present when the search was given a position. */
   distanceKm?: number;
+  nameLatin?: string;
+  phones?: string[];
+  /** true = account on the platform (can receive prescriptions / bookings); false = annuaire listing (call only). */
+  bookable?: boolean;
+  /** Listing coordinates are the centre of the area, not the lab's exact position. */
+  approxLocation?: boolean;
+  /** Annuaire entries come from an unverified document. */
+  verified?: boolean;
+  /** Demonstration (synthetic) account. */
+  demo?: boolean;
 }
 
 // ---------- Care links (consent) ----------

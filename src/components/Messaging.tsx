@@ -39,7 +39,7 @@ export function Messaging({meId, initialOtherId, lastEvent}: {meId: string; init
   if (!threads.length) return <Card title="Messagerie"><Empty>Aucune conversation : un suivi accepté entre patient et médecin est nécessaire.</Empty></Card>;
 
   return (
-    <div className="grid md:grid-cols-[240px_1fr] gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[240px_minmax(0,1fr)] gap-4">
       <Card title="Conversations" className="h-fit">
         <ul className="space-y-1">
           {threads.map((t) => (
@@ -59,7 +59,7 @@ export function Messaging({meId, initialOtherId, lastEvent}: {meId: string; init
           {msgs.map((m) => (
             <div key={m.id} className={`flex ${m.fromId === meId ? 'justify-end' : ''}`}>
               <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${m.fromId === meId ? 'bg-teal-600 text-white' : 'bg-slate-100'}`}>
-                <div className="whitespace-pre-wrap break-words">{m.text}</div>
+                <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</div>
                 <div className={`text-[10px] mt-1 ${m.fromId === meId ? 'text-teal-100' : 'text-slate-400'}`}>{fmtDateTime(m.createdAt)}</div>
               </div>
             </div>

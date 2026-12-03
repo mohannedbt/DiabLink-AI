@@ -18,6 +18,7 @@ import {
 } from '../types/diablink';
 import {AiSummaryPanel} from './AiSummaryPanel';
 import {GlucoseChart} from './GlucoseChart';
+import {TodayCard} from './TodayCard';
 import {FindCare} from './FindCare';
 import {ProfilePanel} from './ProfilePanel';
 import {GuideTab, LowGlucoseCard} from './GuideTab';
@@ -29,8 +30,8 @@ import {Badge, Btn, Card, Empty, ErrorLine, Field, Stat, inputCls} from './ui';
 export type PatientTab = 'suivi' | 'repas' | 'resume' | 'medecin' | 'analyses' | 'guide' | 'profil' | 'messages';
 const SYMPTOMS = ['soif', 'fatigue', 'sueurs', 'vertiges', 'vision floue', 'faim intense'];
 
-export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}: {user: AuthUser; tab: PatientTab; lastEvent: Notification | null; aiEnabled: boolean; onUserChange: (u: AuthUser) => void}) {
-  if (tab === 'suivi') return <Tracking user={user} onUserChange={onUserChange} />;
+export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange, onNavigate}: {user: AuthUser; tab: PatientTab; lastEvent: Notification | null; aiEnabled: boolean; onUserChange: (u: AuthUser) => void; onNavigate: (t: PatientTab) => void}) {
+  if (tab === 'suivi') return <Tracking user={user} onUserChange={onUserChange} lastEvent={lastEvent} onNavigate={onNavigate} />;
   if (tab === 'repas') return <Meals user={user} aiEnabled={aiEnabled} />;
   if (tab === 'resume') return <AiSummaryPanel patientId={user.id} mode="patient" aiEnabled={aiEnabled} />;
   if (tab === 'medecin') return <MyDoctors lastEvent={lastEvent} />;
@@ -41,7 +42,7 @@ export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}
 }
 
 // ---------------------------------------------------------------- Tracking
-function Tracking({user, onUserChange}: {user: AuthUser; onUserChange: (u: AuthUser) => void}) {
+function Tracking({user, onUserChange, lastEvent, onNavigate}: {user: AuthUser; onUserChange: (u: AuthUser) => void; lastEvent: Notification | null; onNavigate: (t: PatientTab) => void}) {
   const [days, setDays] = useState(14);
   const [readings, setReadings] = useState<GlucoseReading[]>([]);
   const [stats, setStats] = useState<GlucoseStats | null>(null);
@@ -53,12 +54,14 @@ function Tracking({user, onUserChange}: {user: AuthUser; onUserChange: (u: AuthU
       const [r, s] = await Promise.all([api.readings(user.id, days), api.stats(user.id, days)]);
       setReadings(r.readings);
       setStats(s.stats);
+      setError('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
   }, [user.id, days]);
   useEffect(() => { load(); }, [load]);
 
   return (
     <div className="space-y-4">
+      <TodayCard user={user} readings={readings} lastEvent={lastEvent} onNavigate={onNavigate} />
       <ReadingForm onSaved={load} />
       <Card title="Évolution de la glycémie" action={
         <div className="flex gap-1">{[7, 14, 30, 90].map((d) => (

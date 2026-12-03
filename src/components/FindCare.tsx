@@ -1,9 +1,10 @@
-import {MapPin, Phone, Video} from 'lucide-react';
+import {MapPin} from 'lucide-react';
 import {useCallback, useState} from 'react';
 import {api} from '../lib/api';
-import {locate, mapsLink, telHref, type Position} from '../lib/geo';
+import {locate, type Position} from '../lib/geo';
 import {GOVERNORATES, type DirectoryEntry} from '../types/diablink';
 import {Badge, Btn, Card, Empty, ErrorLine, Field, inputCls} from './ui';
+import {ProviderCard} from './ProviderCard';
 
 /** Doctor / lab search sorted by distance. Position is used for the query only, never stored. */
 export function FindCare({excludeDoctorIds, onRequest}: {excludeDoctorIds: string[]; onRequest: (doctorId: string) => void}) {
@@ -15,14 +16,15 @@ export function FindCare({excludeDoctorIds, onRequest}: {excludeDoctorIds: strin
   const [home, setHome] = useState(false);
   const [q, setQ] = useState('');
   const [results, setResults] = useState<DirectoryEntry[] | null>(null);
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const search = useCallback(async (p: Position | null = pos) => {
+  const search = useCallback(async (p: Position | null = pos, r = role) => {
     setBusy(true); setError('');
     try {
-      const r = await api.directory({role, q, governorate: p ? '' : gov, teleconsult: role === 'doctor' && tele, homeSampling: role === 'lab' && home, lat: p?.lat, lng: p?.lng, maxKm: p && maxKm ? maxKm : undefined});
-      setResults(r.entries);
+      const res = await api.directory({role: r, q, governorate: gov, teleconsult: r === 'doctor' && tele, homeSampling: r === 'lab' && home, lat: p?.lat, lng: p?.lng, maxKm: p && maxKm ? maxKm : undefined});
+      setResults(res.entries); setNote(res.note);
     } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
     finally { setBusy(false); }
   }, [pos, role, q, gov, tele, home, maxKm]);
@@ -41,11 +43,11 @@ export function FindCare({excludeDoctorIds, onRequest}: {excludeDoctorIds: strin
         ))}
       </div>
       <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
-        <Field label="Gouvernorat"><select className={inputCls} value={gov} onChange={(e) => { setGov(e.target.value); setPos(null); }}>
+        <Field label="Gouvernorat"><select className={inputCls} value={gov} onChange={(e) => setGov(e.target.value)}>
           <option value="">— Tous —</option>{GOVERNORATES.map((g) => <option key={g}>{g}</option>)}</select></Field>
         <Field label="Rayon"><select className={inputCls} value={maxKm} onChange={(e) => setMaxKm(+e.target.value)} disabled={!pos}>
           <option value={0}>Illimité</option>{[10, 25, 50, 100].map((k) => <option key={k} value={k}>{k} km</option>)}</select></Field>
-        <Field label="Nom / ville"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} /></Field>
+        <Field label="Nom / ville / adresse"><input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} /></Field>
         <label className="flex items-center gap-2 text-sm pb-2">
           {role === 'doctor'
             ? <><input type="checkbox" checked={tele} onChange={(e) => setTele(e.target.checked)} /> Téléconsultation</>
@@ -59,20 +61,16 @@ export function FindCare({excludeDoctorIds, onRequest}: {excludeDoctorIds: strin
       <p className="text-xs text-slate-500 mt-2">Votre position sert uniquement à calculer les distances ; elle n'est pas enregistrée.</p>
       <ErrorLine msg={error} />
 
-      {results && (results.length === 0 ? <Empty>Aucun résultat. Élargissez le rayon ou choisissez « Téléconsultation » pour consulter à distance.</Empty> : (
-        <ul className="divide-y divide-slate-100 mt-3">
-          {results.map((d) => (
-            <li key={d.id} className="py-3 flex flex-wrap items-center gap-3 text-sm">
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold">{d.name} {d.distanceKm !== undefined && <Badge tone="blue">{d.distanceKm} km</Badge>} {d.teleconsult && <Badge tone="green"><Video className="inline w-3 h-3" /> téléconsultation</Badge>} {d.homeSampling && <Badge tone="green">domicile</Badge>}</div>
-                <div className="text-xs text-slate-500">{[d.specialty, d.clinic, d.address, d.city, d.governorate].filter(Boolean).join(' · ')}</div>
-              </div>
-              {d.phone && <a href={telHref(d.phone)} className="inline-flex items-center gap-1 text-teal-700 underline"><Phone className="w-4 h-4" />{d.phone}</a>}
-              {d.lat !== undefined && d.lng !== undefined && <a href={mapsLink(d.lat, d.lng)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-teal-700 underline"><MapPin className="w-4 h-4" />Carte</a>}
-              {role === 'doctor' && (excludeDoctorIds.includes(d.id) ? <Badge>Déjà demandé</Badge> : <Btn onClick={() => onRequest(d.id)}>Demander le suivi</Btn>)}
-            </li>
-          ))}
-        </ul>
+      {results && (results.length === 0 ? <Empty>Aucun résultat. Élargissez le rayon{role === 'doctor' ? ' ou choisissez « Téléconsultation » pour consulter à distance' : ''}.</Empty> : (
+        <>
+          <p className="text-xs text-slate-500 mt-4">{results.length} résultat(s)</p>
+          <ul className="divide-y divide-slate-100">
+            {results.map((d) => (
+              <ProviderCard key={d.id} d={d} action={role === 'doctor' ? (excludeDoctorIds.includes(d.id) ? <Badge>Déjà demandé</Badge> : <Btn onClick={() => onRequest(d.id)}>Demander le suivi</Btn>) : undefined} />
+            ))}
+          </ul>
+          {role === 'lab' && note && <p className="text-xs bg-slate-50 border border-slate-200 rounded-lg p-3 mt-3 text-slate-600">{note} Seuls les laboratoires « Sur DiabLink » peuvent recevoir une prescription et proposer des créneaux ; les autres sont à appeler directement.</p>}
+        </>
       ))}
     </Card>
   );

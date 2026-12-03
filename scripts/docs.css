@@ -1,0 +1,28 @@
+@page{size:A4;margin:20mm 17mm 22mm 17mm;
+  @bottom-center{content:"DiabLink AI · Hack’n’Heal 2026 · page " counter(page) " / " counter(pages);font-family:Inter,sans-serif;font-size:8pt;color:#94a3b8}}
+@page:first{margin:0;@bottom-center{content:none}}
+*{box-sizing:border-box}
+body{font-family:Inter,"DejaVu Sans",Arial,sans-serif;font-size:10.2pt;line-height:1.5;color:#1e293b;margin:0}
+h1,h2,h3{font-family:"Plus Jakarta Sans",Inter,sans-serif;color:#0f172a}
+h1{font-size:19pt;color:#0f766e;border-bottom:2.5px solid #0d9488;padding-bottom:5px;margin-top:0;string-set:doctitle content()}
+h2{font-size:13.5pt;color:#0f766e;margin-top:20px;page-break-after:avoid}
+h3{font-size:11pt;margin-top:14px;page-break-after:avoid}
+a{color:#0f766e}
+code{background:#f1f5f9;padding:1px 4px;border-radius:3px;font-size:8.8pt;font-family:"DejaVu Sans Mono",monospace}
+pre{background:#0f172a;color:#e2e8f0;padding:10px 12px;border-radius:8px;font-size:8pt;white-space:pre-wrap;page-break-inside:avoid}
+pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse;width:100%;font-size:8.8pt;margin:8px 0}
+th,td{border:1px solid #cbd5e1;padding:4px 6px;vertical-align:top}
+th{background:#f0fdfa;color:#0f766e;text-align:left}
+tr{page-break-inside:avoid}
+img{max-width:100%;border:1px solid #e2e8f0;border-radius:8px;margin:6px 0;page-break-inside:avoid}
+blockquote{border-left:4px solid #0d9488;margin:8px 0;padding:2px 12px;color:#475569;background:#f8fafc}
+#TOC{page-break-after:always} #TOC ul{list-style:none;padding-left:14px} #TOC>ul{padding-left:0} #TOC a{text-decoration:none;color:#1e293b}
+.cover{height:297mm;width:210mm;page-break-after:always;background:linear-gradient(160deg,#f0fdfa 0%,#fff 55%);padding:0 22mm;display:flex;flex-direction:column;justify-content:center;position:relative}
+.cover .band{position:absolute;left:0;right:0;top:0;height:14mm;background:linear-gradient(90deg,#0f766e,#14b8a6)}
+.cover img.logo{width:112mm;border:none;margin:0 0 26mm -2mm;border-radius:0}
+.cover .kicker{font-size:10pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#0f766e}
+.cover h1.title{font-size:31pt;line-height:1.1;border:none;margin:6px 0 10px;color:#0f172a;string-set:none}
+.cover .sub{font-size:13pt;color:#475569;max-width:140mm}
+.cover .meta{position:absolute;left:22mm;right:22mm;bottom:20mm;border-top:1px solid #cbd5e1;padding-top:8px;font-size:8.8pt;color:#64748b;display:flex;justify-content:space-between;gap:10mm}
+.cover .meta b{color:#0f172a}

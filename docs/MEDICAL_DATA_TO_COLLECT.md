@@ -12,6 +12,13 @@
 Intégré dans `reference-data/guide.json` et dans l'onglet *Guide* (chaque phrase garde son renvoi [1]–[15]) : règle 15-15 et seuil d'alerte 70 mg/dL, signes d'urgence, méthode de l'assiette, aliments à favoriser/limiter/éviter, repères médicaments, jours de maladie, activité physique, exemples de plats tunisiens (sans quantités).
 **À faire sur ce guide :** (a) compléter les URL manquantes des sources [5]–[12] et [14] ; (b) faire valider le texte condensé par un médecin ; (c) ajouter l'arabe (voir §9).
 
+## Déjà reçu de l'équipe : annuaire de 27 laboratoires
+Fichier `medical_labs_tunisia_directory-v3.pdf`, transcrit dans `reference-data/labs.tn.json` et visible dans l'application (annuaire public). Couvre Tunis (7), Ariana (1), Ben Arous (3), Sfax (5), Sousse (5), Monastir (2), Gabès (2), Gafsa (2). **Reste à faire dessus :**
+1. **Vérifier par échantillon** (appeler 5 à 8 laboratoires) : le document source se termine par un avertissement de type IA, donc des erreurs sont possibles ; noter pour chaque appel « confirmé / faux / injoignable ».
+2. **Compléter** pour les laboratoires qui acceptent : horaires d'ouverture, **prélèvement à domicile (oui/non)**, conventionnement **CNAM**, analyses proposées, délai de résultat, coordonnées GPS exactes (clic droit sur la carte).
+3. **Régions manquantes** : aucun laboratoire à Kasserine, Sidi Bouzid, Kairouan, Jendouba, Le Kef, Siliana, Béja, Tozeur, Kébili, Médenine, Tataouine, Nabeul, Bizerte, Mahdia, Zaghouan, Manouba… alors que ce sont les zones où l'application est la plus utile.
+4. **Accord** de chaque laboratoire s'il doit devenir un compte DiabLink (recevoir des prescriptions et proposer des créneaux).
+
 ## Tableau de collecte
 
 | # | Donnée à collecter | Où elle sert dans l'app | Fichier | Prio. |
@@ -22,7 +29,7 @@ Intégré dans `reference-data/guide.json` et dans l'onglet *Guide* (chaque phra
 | 4 | **Repas : nombre, horaires, délai maximal entre repas, répartition des glucides** par profil — *si* une source valide existe (le Guide dit « individualiser ») | Carte « Repères : quand et combien manger » | `meal-guidelines.json` | 2 |
 | 5 | **Ramadan** : conduite du jeûne chez le patient diabétique (qui peut jeûner, quand rompre, adaptation de la surveillance, horaires suhoor/iftar) | Mode Ramadan (à développer) | `meal-guidelines.json` | **1** (Tunisie) |
 | 6 | **Analyses de laboratoire du suivi** : liste, fréquence (HbA1c, lipides, créatinine/DFG, microalbuminurie…), unités, valeurs de référence H/F, à jeun ou non, délai de résultat | Formulaire de prescription et préremplissage des résultats par le labo | `lab-tests.json` | 2 |
-| 7 | **Laboratoires réels** (3–5 par ville/gouvernorat, avec accord) : nom, adresse, coordonnées GPS, téléphone, jours/horaires, durée d'un prélèvement, capacité par créneau, prélèvement à domicile (oui/non) | Remplace les créneaux simulés ; recherche « près de moi » | `labs.tn.json` | 2 |
+| 7 | **Laboratoires réels — compléter l'annuaire reçu** (voir encadré ci-dessus) : horaires, GPS exact, prélèvement à domicile, CNAM, durée d'un prélèvement, capacité par créneau ; **ajouter les régions rurales** | Remplace les créneaux simulés ; recherche « près de moi » ; comptes partenaires | `labs.tn.json` | **1** (rural) |
 | 8 | **Médecins** (généralistes/diabétologues, avec accord) en zones rurales : gouvernorat, adresse, GPS, téléphone, téléconsultation (oui/non) | Recherche « près de moi » | via compte admin | 2 |
 | 9 | **Numéros d'urgence** : confirmer SAMU 190, Protection civile 198, Police 197, Garde nationale 193 ; existe-t-il un numéro régional/gouvernorat plus pertinent ? | Écran Urgence | `emergency.json` | **1** (sécurité) |
 | 10 | **Messages de sécurité** : symptômes à proposer à la saisie (hypo/hyper), formulations autorisées et interdites pour l'IA, texte d'avertissement, quand écrire « contactez votre médecin / les secours » | Prompt IA, filtre de sécurité, écrans | `docs` + `server/ai.ts` | **1** |

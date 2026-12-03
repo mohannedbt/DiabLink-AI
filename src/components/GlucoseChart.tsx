@@ -34,8 +34,8 @@ export function GlucoseChart({readings, targetMin, targetMax, days}: {readings: 
             <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#64748b">{v}</text>
           </g>
         ))}
-        {ticks.map((t) => (
-          <text key={t} x={x(t)} y={H - 8} textAnchor="middle" fontSize="10" fill="#64748b">
+        {ticks.map((t, i) => (
+          <text key={t} x={x(t)} y={H - 8} textAnchor={i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'} fontSize="10" fill="#64748b">
             {new Date(t).toLocaleDateString('fr-FR', {day: '2-digit', month: 'short'})}
           </text>
         ))}

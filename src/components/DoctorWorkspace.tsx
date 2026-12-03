@@ -161,7 +161,7 @@ function PrescribeForm({patientId, onDone}: {patientId: string; onDone: () => vo
   const [notes, setNotes] = useState('');
   const [fasting, setFasting] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { api.directory().then((r) => { const l = r.entries.filter((e) => e.role === 'lab'); setLabs(l); setLabId(l[0]?.id ?? ''); }); }, []);
+  useEffect(() => { api.directory({role: 'lab'}).then((r) => { const l = r.entries.filter((e) => e.role === 'lab' && e.bookable); setLabs(l); setLabId(l[0]?.id ?? ''); }); }, []);
 
   return (
     <form className="border border-slate-200 rounded-xl p-4 mb-4 space-y-3 bg-slate-50" onSubmit={async (e) => {

@@ -45,7 +45,7 @@ export function ProfilePanel({user, onUserChange}: {user: AuthUser; onUserChange
         </>)}
         {isPro && (
           <div className="sm:col-span-2 space-y-2">
-            <Btn variant="ghost" onClick={async () => { try { const p = await locate(); setCoords(p); setError(''); } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); } }}><MapPin className="w-4 h-4" /> Utiliser ma position actuelle pour mon cabinet</Btn>
+            <Btn variant="ghost" onClick={async () => { try { const p = await locate(); setCoords(p); setError(''); } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); } }}><MapPin className="w-4 h-4" /> Utiliser ma position</Btn>
             <p className="text-xs text-slate-500">{coords.lat !== undefined ? `Position enregistrée : ${coords.lat?.toFixed(4)}, ${coords.lng?.toFixed(4)} (visible des patients pour le calcul de distance).` : 'Aucune position : vous n’apparaîtrez pas dans les recherches « près de moi ».'}</p>
             {user.role === 'doctor' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tele} onChange={(e) => setTele(e.target.checked)} /> Je propose la téléconsultation</label>}
             {user.role === 'lab' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={home} onChange={(e) => setHome(e.target.checked)} /> Je propose le prélèvement à domicile</label>}

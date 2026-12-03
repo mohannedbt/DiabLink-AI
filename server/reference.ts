@@ -27,3 +27,21 @@ export interface RefFood {
   household?: string;
 }
 export const referenceFoods = (): RefFood[] => reference<{foods: RefFood[]}>('foods.tn.json')?.foods ?? [];
+
+/** Third-party lab listings (annuaire): informational, call-only — not accounts on the platform. */
+export interface RefLab {
+  id: string;
+  name: string;
+  nameLatin?: string;
+  address: string;
+  city: string;
+  governorate: string;
+  phones: string[];
+  lat: number;
+  lng: number;
+  approxLocation: boolean;
+  homeSampling?: boolean;
+  verified: boolean;
+}
+export const referenceLabs = (): RefLab[] => reference<{labs: RefLab[]}>('labs.tn.json')?.labs ?? [];
+export const labsNote = (): string => reference<{note?: string}>('labs.tn.json')?.note ?? '';

@@ -12,4 +12,9 @@ export function locate(): Promise<Position> {
   });
 }
 export const mapsLink = (lat: number, lng: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
-export const telHref = (n: string) => `tel:${n.replace(/[^\d+]/g, '')}`;
+/** Local 8-digit Tunisian numbers get the +216 prefix so the dialer works from anywhere. */
+export const telHref = (n: string) => {
+  const d = n.replace(/[^\d+]/g, '');
+  return `tel:${/^\d{8}$/.test(d) ? '+216' + d : d}`;
+};
+export const osmSearch = (q: string) => `https://www.openstreetmap.org/search?query=${encodeURIComponent(q)}`;

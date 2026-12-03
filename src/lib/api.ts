@@ -87,8 +87,14 @@ export const api = {
   directory: (f: {role?: 'doctor' | 'lab'; q?: string; specialty?: string; governorate?: string; teleconsult?: boolean; homeSampling?: boolean; lat?: number; lng?: number; maxKm?: number} = {}) => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== '' && v !== false) qs.set(k, v === true ? '1' : String(v));
-    return request<{entries: DirectoryEntry[]}>(`/api/directory?${qs}`);
+    return request<{entries: DirectoryEntry[]; note: string}>(`/api/directory?${qs}`);
   },
+  publicLabs: (f: {q?: string; governorate?: string; homeSampling?: boolean; lat?: number; lng?: number; maxKm?: number} = {}) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== '' && v !== false) qs.set(k, v === true ? '1' : String(v));
+    return request<{entries: DirectoryEntry[]; note: string; total: number}>(`/api/public/labs?${qs}`);
+  },
+  publicGuide: () => request<{guide: unknown; emergency: {verified: boolean; numbers: Array<{label: string; number: string; primary?: boolean}>} | null}>('/api/public/guide'),
   urgentAlert: (b: {message?: string; lat?: number; lng?: number}) =>
     request<{notifiedDoctors: number; emergencyContact: {name: string; phone: string} | null}>('/api/urgent-alert', json('POST', b)),
   reference: () => request<{guide: unknown; emergency: {verified: boolean; numbers: Array<{label: string; number: string; primary?: boolean}>} | null}>('/api/reference'),
