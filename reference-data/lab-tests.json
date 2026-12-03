@@ -1,0 +1,7 @@
+{
+  "_comment": "À compléter. Valeurs de référence À VÉRIFIER.",
+  "tests": [
+    {"name": "HbA1c", "unit": "%", "refRange": "< 7.0 (cible individuelle)", "fasting": false, "frequency": "tous les 3 mois", "turnaround": "24 h", "source": ""},
+    {"name": "Glycémie à jeun", "unit": "g/L", "refRange": "0.70 – 1.10", "fasting": true, "frequency": "", "turnaround": "2 h", "source": ""}
+  ]
+}

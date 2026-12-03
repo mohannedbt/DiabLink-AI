@@ -1,0 +1,16 @@
+{
+  "_comment": "À remplir/valider. Une entrée par profil.",
+  "profiles": [
+    {
+      "id": "type2_sans_insuline",
+      "mealsPerDay": 3,
+      "snacksPerDay": 1,
+      "maxHoursBetweenMeals": 5,
+      "carbsPerMealG": {"min": 45, "max": 60},
+      "suggestedTimes": {"petit_dejeuner": "07:30", "dejeuner": "12:30", "collation": "16:30", "diner": "19:30"},
+      "glucoseCheckWindows": ["a_jeun", "apres_repas"],
+      "ramadan": {"suhoor": "", "iftar": "", "notes": ""},
+      "source": ""
+    }
+  ]
+}

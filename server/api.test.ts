@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {after, before, test} from 'node:test';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'diablink-'));
+process.env.GEMINI_API_KEY = ''; // force the no-AI fallback paths
+
+let base = '';
+let server: import('node:http').Server;
+const tok: Record<string, string> = {};
+const ids: Record<string, string> = {};
+
+async function call(who: string | null, method: string, url: string, body?: unknown) {
+  const res = await fetch(base + url, {
+    method,
+    headers: {'Content-Type': 'application/json', ...(who ? {Authorization: `Bearer ${tok[who]}`} : {})},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as any;
+  return {status: res.status, data};
+}
+
+before(async () => {
+  const {createApiApp} = await import('./app.ts');
+  const {db, save} = await import('./db.ts');
+  const {hashPassword} = await import('./auth.ts');
+  const mk = (role: 'admin' | 'doctor' | 'lab', email: string, extra = {}) =>
+    db().users.push({id: `${role}-${email}`, role, name: `${role} X`, email, normalizedEmail: email, passwordHash: hashPassword('password123'), status: 'active', createdAt: new Date().toISOString(), ...extra });
+  mk('admin', 'a@x.io');
+  save();
+  server = createApiApp().listen(0);
+  base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const login = async (k: string, email: string) => { const r = await call(null, 'POST', '/api/auth/login', {email, password: 'password123'}); tok[k] = r.data.token; ids[k] = r.data.user.id; };
+  await login('admin', 'a@x.io');
+  // admin provisions doctor + lab
+  await call('admin', 'POST', '/api/admin/users', {role: 'doctor', name: 'Dr Test', email: 'd@x.io', password: 'password123'});
+  await call('admin', 'POST', '/api/admin/users', {role: 'lab', name: 'Labo Test', email: 'l@x.io', password: 'password123'});
+  await login('doc', 'd@x.io');
+  await login('lab', 'l@x.io');
+  for (const [k, e] of [['p1', 'p1@x.io'], ['p2', 'p2@x.io']]) {
+    const r = await call(null, 'POST', '/api/auth/register', {name: 'Patient ' + k, email: e, password: 'password123'});
+    tok[k] = r.data.token; ids[k] = r.data.user.id;
+  }
+});
+after(() => server.close());
+
+test('public register cannot create staff; weak password rejected', async () => {
+  assert.equal((await call(null, 'POST', '/api/auth/register', {name: 'Zed', email: 'z@x.io', password: 'short'})).status, 400);
+  const r = await call(null, 'POST', '/api/auth/register', {name: 'Zed', email: 'z@x.io', password: 'password123', role: 'admin'});
+  assert.equal(r.data.user.role, 'patient');
+});
+
+test('unauthenticated & wrong-role access is refused', async () => {
+  assert.equal((await call(null, 'GET', '/api/links')).status, 401);
+  assert.equal((await call('p1', 'GET', '/api/admin/users')).status, 403);
+  assert.equal((await call('doc', 'POST', '/api/glucose', {value: 100})).status, 403);
+});
+
+test('glucose validation', async () => {
+  assert.equal((await call('p1', 'POST', '/api/glucose', {value: 5})).status, 400);
+  assert.equal((await call('p1', 'POST', '/api/glucose', {value: 120, measuredAt: new Date(Date.now() + 86400000).toISOString()})).status, 400);
+  assert.equal((await call('p1', 'POST', '/api/glucose', {value: 120, context: 'a_jeun'})).status, 201);
+});
+
+test('doctor cannot read patient data without accepted link; consent flow works', async () => {
+  assert.equal((await call('doc', 'GET', `/api/patients/${ids.p1}/glucose`)).status, 403);
+  const link = await call('p1', 'POST', '/api/links', {doctorId: ids.doc});
+  assert.equal(link.status, 201);
+  assert.equal((await call('p1', 'POST', '/api/links', {doctorId: ids.doc})).status, 409);
+  assert.equal((await call('doc', 'GET', `/api/patients/${ids.p1}/glucose`)).status, 403); // still pending
+  assert.equal((await call('p2', 'POST', `/api/links/${link.data.link.id}/respond`, {accept: true})).status, 403);
+  assert.equal((await call('doc', 'POST', `/api/links/${link.data.link.id}/respond`, {accept: true})).status, 200);
+  const r = await call('doc', 'GET', `/api/patients/${ids.p1}/glucose`);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.readings.length, 1);
+  // p2 cannot read p1
+  assert.equal((await call('p2', 'GET', `/api/patients/${ids.p1}/glucose`)).status, 403);
+  // meal consent
+  await call('p1', 'POST', '/api/meals', {mealType: 'dejeuner', description: 'Couscous', items: [{name: 'Couscous', carbsG: 60, kcal: 300}], uncertainty: 'moyenne'});
+  assert.equal((await call('doc', 'GET', `/api/patients/${ids.p1}/meals`)).data.meals.length, 1);
+  await call('p1', 'PATCH', `/api/links/${link.data.link.id}/consent`, {shareMeals: false});
+  const hidden = await call('doc', 'GET', `/api/patients/${ids.p1}/meals`);
+  assert.deepEqual([hidden.data.meals.length, hidden.data.restricted], [0, true]);
+});
+
+test('stats are computed from real readings', async () => {
+  for (const v of [100, 150, 200, 60, 130, 170]) await call('p1', 'POST', '/api/glucose', {value: v, context: 'autre'});
+  const {stats} = (await call('p1', 'GET', `/api/patients/${ids.p1}/stats?days=7`)).data;
+  assert.equal(stats.count, 7);
+  assert.equal(stats.below70Count, 1);
+  assert.ok(stats.gmi > 5 && stats.gmi < 8);
+});
+
+test('AI summary falls back locally without key and never contains forbidden advice', async () => {
+  const r = await call('doc', 'POST', `/api/patients/${ids.p1}/ai-summary`, {days: 7});
+  assert.equal(r.status, 201);
+  assert.equal(r.data.summary.engine, 'local');
+  const {violatesSafety} = await import('./ai.ts');
+  assert.equal(violatesSafety([r.data.summary.summary, ...r.data.summary.observations].join(' ')), false);
+  assert.equal(violatesSafety('Vous devriez augmenter votre dose d\'insuline'), true);
+  assert.equal((await call('p1', 'POST', '/api/ai/meal-analysis')).status, 400);
+});
+
+test('messaging requires an accepted link', async () => {
+  assert.equal((await call('p2', 'POST', `/api/messages/${ids.doc}`, {text: 'hi'})).status, 403);
+  assert.equal((await call('p1', 'POST', `/api/messages/${ids.doc}`, {text: 'Bonjour docteur'})).status, 201);
+  const m = await call('doc', 'GET', `/api/messages/${ids.p1}`);
+  assert.equal(m.data.messages.length, 1);
+});
+
+test('lab flow: prescribe → propose → book → confirm → results', async () => {
+  assert.equal((await call('doc', 'POST', '/api/lab-requests', {patientId: ids.p2, labId: ids.lab, tests: ['HbA1c']})).status, 403); // not linked
+  const created = await call('doc', 'POST', '/api/lab-requests', {patientId: ids.p1, labId: ids.lab, tests: ['HbA1c', 'Bilan lipidique'], fasting: true});
+  assert.equal(created.status, 201);
+  const rid = created.data.request.id;
+
+  assert.equal((await call('p2', 'POST', `/api/lab-requests/${rid}/book`, {start: 'x'})).status, 404); // not theirs
+  const slots = (await call('p1', 'GET', `/api/labs/${ids.lab}/slots?days=14`)).data.slots;
+  assert.ok(slots.length > 10);
+
+  assert.equal((await call('lab', 'POST', `/api/lab-requests/${rid}/propose`, {slots: ['2020-01-01T08:00:00Z']})).status, 400); // not a free slot
+  assert.equal((await call('lab', 'POST', `/api/lab-requests/${rid}/propose`, {slots: [slots[0].start, slots[1].start]})).status, 200);
+
+  assert.equal((await call('p1', 'POST', `/api/lab-requests/${rid}/book`, {start: slots[5].start})).status, 400); // not proposed
+  assert.equal((await call('p1', 'POST', `/api/lab-requests/${rid}/book`, {start: slots[0].start})).status, 200);
+  assert.equal((await call('lab', 'POST', `/api/lab-requests/${rid}/confirm`)).data.request.status, 'rdv_confirme');
+
+  // capacity (2 per slot by default): two more bookings on the same slot → the 3rd is refused
+  const prep = async () => {
+    const c = await call('doc', 'POST', '/api/lab-requests', {patientId: ids.p1, labId: ids.lab, tests: ['HbA1c']});
+    await call('lab', 'POST', `/api/lab-requests/${c.data.request.id}/propose`, {slots: [slots[0].start]});
+    return c.data.request.id as string;
+  };
+  const [ra, rb] = [await prep(), await prep()]; // both proposed while the slot is still free
+  assert.equal((await call('p1', 'POST', `/api/lab-requests/${ra}/book`, {start: slots[0].start})).status, 200); // 2/2
+  assert.equal((await call('p1', 'POST', `/api/lab-requests/${rb}/book`, {start: slots[0].start})).status, 409); // full
+  assert.ok(!(await call('p1', 'GET', `/api/labs/${ids.lab}/slots`)).data.slots.some((x: any) => x.start === slots[0].start)); // no longer offered
+
+  assert.equal((await call('lab', 'POST', `/api/lab-requests/${rid}/results`, {results: [{test: 'HbA1c', value: ''}]})).status, 400);
+  const done = await call('lab', 'POST', `/api/lab-requests/${rid}/results`, {results: [{test: 'HbA1c', value: '7.4', unit: '%', refRange: '< 7.0', flag: 'eleve'}], note: 'ok'});
+  assert.equal(done.data.request.status, 'resultats_disponibles');
+  assert.equal((await call('doc', 'GET', `/api/lab-requests?patientId=${ids.p1}`)).data.requests.find((r: any) => r.id === rid).results.length, 1);
+  const notes = (await call('p1', 'GET', '/api/notifications')).data.notifications.map((n: any) => n.type);
+  assert.ok(notes.includes('lab_slots') && notes.includes('lab_confirmed') && notes.includes('lab_results'));
+});
+
+test('revoking a link cuts doctor access immediately', async () => {
+  const links = (await call('p1', 'GET', '/api/links')).data.links;
+  await call('p1', 'POST', `/api/links/${links[0].id}/revoke`);
+  assert.equal((await call('doc', 'GET', `/api/patients/${ids.p1}/glucose`)).status, 403);
+});
+
+test('admin sees counts only; suspended users are locked out', async () => {
+  assert.ok((await call('admin', 'GET', '/api/admin/overview')).data.readings >= 7);
+  await call('admin', 'PATCH', `/api/admin/users/${ids.p2}`, {status: 'suspended'});
+  assert.equal((await call('p2', 'GET', '/api/auth/me')).status, 401);
+});

@@ -1,1162 +1,873 @@
 import crypto from 'crypto';
 import express from 'express';
-import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
-import type {
-  AuthUser,
-  ConsultationSheet,
-  DoctorRecord,
-  DoctorResponse,
-  DossierStatus,
-  HistoryEvent,
-  MedicalCategoryId,
-  MedicalDossier,
-} from '../src/types/medical.ts';
+import {
+  DEFAULT_LAB_SCHEDULE,
+  type AdminOverview,
+  type AuthUser,
+  type CareLink,
+  type DirectoryEntry,
+  type GlucoseContext,
+  type GlucoseReading,
+  type LabRequest,
+  type LabResultLine,
+  type LabSchedule,
+  type Meal,
+  type MealItem,
+  type MealType,
+  type Message,
+  type Notification,
+  type PatientSummaryRow,
+  type Thread,
+  type Uncertainty,
+  type UserRole,
+} from '../src/types/diablink.ts';
+import {DISCLAIMER, aiAvailable, aiSummary, analyzeMealPhoto} from './ai.ts';
+import {
+  clearFailures,
+  hashPassword,
+  recordFailure,
+  signToken,
+  throttled,
+  verifyPassword,
+  verifyToken,
+} from './auth.ts';
+import {UPLOADS_DIR, db, save, type StoredLink, type StoredUser} from './db.ts';
+import {freeSlots, hhmmValid, slotLoad} from './labSlots.ts';
+import {reference, referenceFoods} from './reference.ts';
+import {computeStats} from './stats.ts';
 
-const IS_VERCEL = process.env.VERCEL === '1';
-const DATA_DIR = IS_VERCEL
-  ? '/tmp/rayen-med-data'
-  : path.join(process.cwd(), 'data');
-const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
+const id = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+const normEmail = (e: string) => e.trim().toLowerCase();
+const refCode = (p: string) =>
+  `${p}-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-const SUPER_ADMIN_EMAIL = 'admin123@gmail.com';
-const SUPER_ADMIN_PASSWORD = '321321321aaadddmmmiiinnn123';
-const TOKEN_SECRET =
-  process.env.AUTH_SECRET || 'rayen-bouazizi-med-3d-secret-key-2026';
-
-interface StoredPatient {
-  id: string;
-  name: string;
-  email: string;
-  normalizedEmail: string;
-  phone: string;
-  normalizedPhone: string;
-  passwordHash: string;
-  createdAt: string;
-}
-
-interface StoredDoctor extends DoctorRecord {
-  normalizedEmail: string;
-  passwordHash: string;
-  plainPassword: string;
-}
-
-interface DatabaseSchema {
-  patients: StoredPatient[];
-  doctors: StoredDoctor[];
-  dossiers: MedicalDossier[];
-  consultations: ConsultationSheet[];
-}
-
-// In-memory cache for sub-millisecond reads & writes
-let dbCache: DatabaseSchema | null = null;
-let flushTimer: ReturnType<typeof setTimeout> | null = null;
-
-// Real-time SSE clients registry
-interface SseClient {
-  id: string;
-  user: AuthUser;
-  res: express.Response;
-}
-const sseClients = new Map<string, SseClient>();
-
-function ensureDirectories() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, {recursive: true});
-  }
-  if (!IS_VERCEL && !fs.existsSync(UPLOADS_DIR)) {
-    fs.mkdirSync(UPLOADS_DIR, {recursive: true});
+class HttpError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
   }
 }
+const bad = (m: string) => new HttpError(400, m);
+const forbidden = (m = 'Accès non autorisé.') => new HttpError(403, m);
+const notFound = (m = 'Introuvable.') => new HttpError(404, m);
 
-function loadDatabase(): DatabaseSchema {
-  if (dbCache) return dbCache;
-  ensureDirectories();
-  if (!fs.existsSync(DB_FILE)) {
-    const initial: DatabaseSchema = {
-      patients: [],
-      doctors: [],
-      dossiers: [],
-      consultations: [],
-    };
-    try {
-      fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), 'utf-8');
-    } catch {
-      // Ignore write failures on ephemeral FS
-    }
-    dbCache = initial;
-    return dbCache;
-  }
-  try {
-    const raw = fs.readFileSync(DB_FILE, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-    dbCache = {
-      patients: Array.isArray(parsed.patients) ? parsed.patients : [],
-      doctors: Array.isArray(parsed.doctors) ? parsed.doctors : [],
-      dossiers: Array.isArray(parsed.dossiers) ? parsed.dossiers : [],
-      consultations: Array.isArray(parsed.consultations) ? parsed.consultations : [],
-    };
-    return dbCache;
-  } catch {
-    dbCache = {patients: [], doctors: [], dossiers: [], consultations: []};
-    return dbCache;
-  }
-}
-
-const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
-const KV_TOKEN =
-  process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
-const KV_KEY = 'rayen_med_db_v1';
-
-async function hydrateFromRemoteKv(): Promise<void> {
-  if (!KV_URL || !KV_TOKEN) return;
-  try {
-    const res = await fetch(`${KV_URL}/get/${KV_KEY}`, {
-      headers: {Authorization: `Bearer ${KV_TOKEN}`},
-    });
-    if (!res.ok) return;
-    const data = (await res.json()) as {result?: string | null};
-    if (data.result) {
-      const parsed = JSON.parse(data.result) as Partial<DatabaseSchema>;
-      dbCache = {
-        patients: Array.isArray(parsed.patients) ? parsed.patients : [],
-        doctors: Array.isArray(parsed.doctors) ? parsed.doctors : [],
-        dossiers: Array.isArray(parsed.dossiers) ? parsed.dossiers : [],
-        consultations: Array.isArray(parsed.consultations)
-          ? parsed.consultations
-          : [],
-      };
-    } else if (!dbCache) {
-      dbCache = {patients: [], doctors: [], dossiers: [], consultations: []};
-    }
-  } catch {
-    // Fallback to local /tmp or disk
-  }
-}
-
-async function saveToRemoteKv(db: DatabaseSchema): Promise<void> {
-  if (!KV_URL || !KV_TOKEN) return;
-  try {
-    await fetch(`${KV_URL}/set/${KV_KEY}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${KV_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(JSON.stringify(db)),
-    });
-  } catch {
-    // Ignore transient network error
-  }
-}
-
-async function saveDatabase(db: DatabaseSchema): Promise<void> {
-  dbCache = db;
-  await saveToRemoteKv(db);
-
-  if (IS_VERCEL) {
-    try {
-      ensureDirectories();
-      fs.writeFileSync(DB_FILE, JSON.stringify(db), 'utf-8');
-    } catch {
-      // Ignore ephemeral write failures
-    }
-    return;
-  }
-
-  // Debounced async disk flush so HTTP responses return instantaneously (<1ms)
-  if (flushTimer) clearTimeout(flushTimer);
-  flushTimer = setTimeout(() => {
-    try {
-      ensureDirectories();
-      fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), 'utf-8', () => {});
-    } catch {
-      // Ignore
-    }
-  }, 50);
-}
-
-function broadcastEvent(
-  eventName: string,
-  payload: Record<string, unknown>,
-  filter?: (user: AuthUser) => boolean,
-) {
-  const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-  for (const client of sseClients.values()) {
-    if (!filter || filter(client.user)) {
-      try {
-        client.res.write(data);
-      } catch {
-        sseClients.delete(client.id);
-      }
-    }
-  }
-}
-
-// Stateless HMAC-SHA256 signed tokens (works instantaneously across restarts & Vercel lambdas)
-function signToken(user: AuthUser): string {
-  const payload = {
-    ...user,
-    exp: Date.now() + 1000 * 60 * 60 * 24 * 30, // 30 days
+function publicUser(u: StoredUser): AuthUser {
+  return {
+    id: u.id,
+    role: u.role,
+    name: u.name,
+    email: u.email,
+    phone: u.phone,
+    status: u.status,
+    createdAt: u.createdAt,
+    specialty: u.specialty,
+    clinic: u.clinic,
+    address: u.address,
+    city: u.city,
+    schedule: u.schedule,
+    profile: u.profile,
   };
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', TOKEN_SECRET)
-    .update(encoded)
-    .digest('base64url');
-  return `${encoded}.${sig}`;
 }
 
-function verifyToken(token: string): AuthUser | null {
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', TOKEN_SECRET)
-    .update(encoded)
-    .digest('base64url');
+// ---------- realtime (SSE) + notifications ----------
+const sse = new Map<string, {userId: string; res: express.Response}>();
 
-  const sigBuf = Buffer.from(sig);
-  const expectedBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expectedBuf.length) return null;
-  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
-
-  try {
-    const decoded = JSON.parse(
-      Buffer.from(encoded, 'base64url').toString('utf-8'),
-    ) as AuthUser & {exp?: number};
-    if (decoded.exp && Date.now() > decoded.exp) return null;
-    return {
-      id: decoded.id,
-      role: decoded.role,
-      name: decoded.name,
-      email: decoded.email,
-      phone: decoded.phone,
-      category: decoded.category,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-function normalizePhone(phone: string): string {
-  return phone.replace(/[\s\-().]/g, '').trim();
-}
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
-}
-
-function verifyPassword(password: string, storedHash: string): boolean {
-  const [salt, keyHex] = storedHash.split(':');
-  if (!salt || !keyHex) return false;
-  const derived = crypto.scryptSync(password, salt, 64);
-  const keyBuf = Buffer.from(keyHex, 'hex');
-  if (derived.length !== keyBuf.length) return false;
-  return crypto.timingSafeEqual(derived, keyBuf);
-}
-
-function generateReferenceCode(prefix: string): string {
-  const random = crypto.randomBytes(3).toString('hex').toUpperCase();
-  const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, '');
-  return `${prefix}-${datePart}-${random}`;
-}
-
-function buildHistoryForPatient(
-  db: DatabaseSchema,
-  patientId: string,
-  categoryFilter?: MedicalCategoryId,
-): HistoryEvent[] {
-  const events: HistoryEvent[] = [];
-
-  const patientDossiers = db.dossiers.filter(
-    (d) => d.patientId === patientId && (!categoryFilter || d.category === categoryFilter),
-  );
-
-  for (const dossier of patientDossiers) {
-    events.push({
-      id: `evt-dossier-${dossier.id}`,
-      type: 'dossier',
-      date: dossier.createdAt,
-      category: dossier.category,
-      title: `Dossier soumis (${dossier.referenceCode})`,
-      summary:
-        dossier.symptoms ||
-        dossier.healthDetails ||
-        (dossier.mriImages.length > 0
-          ? `${dossier.mriImages.length} image(s) IRM/Radio transmise(s)`
-          : dossier.videoUrl
-            ? 'Vidéo explicative transmise'
-            : 'Documents médicaux transmis'),
-      dossier,
-    });
-
-    for (const resp of dossier.responses) {
-      events.push({
-        id: `evt-resp-${resp.id}`,
-        type: 'response',
-        date: resp.createdAt,
-        category: resp.doctorCategory,
-        title: `Réponse médicale — ${resp.doctorName}`,
-        summary:
-          resp.textResponse ||
-          (resp.audioUrl && resp.videoUrl
-            ? 'Message vocal et vidéo explicative envoyés'
-            : resp.audioUrl
-              ? 'Message vocal explicatif envoyé'
-              : 'Vidéo explicative envoyée'),
-        dossier,
-        response: resp,
-      });
+function notify(userId: string, type: Notification['type'], title: string, body: string, refId: string | null = null) {
+  const n: Notification = {id: id(), userId, type, title, body, refId, read: false, createdAt: now()};
+  db().notifications.push(n);
+  save();
+  const data = `event: notify\ndata: ${JSON.stringify(n)}\n\n`;
+  for (const [cid, c] of sse) {
+    if (c.userId !== userId) continue;
+    try {
+      c.res.write(data);
+    } catch {
+      sse.delete(cid);
     }
   }
-
-  const patientConsultations = db.consultations.filter(
-    (c) => c.patientId === patientId && (!categoryFilter || c.doctorCategory === categoryFilter),
-  );
-
-  for (const sheet of patientConsultations) {
-    events.push({
-      id: `evt-consult-${sheet.id}`,
-      type: 'consultation',
-      date: sheet.createdAt,
-      category: sheet.doctorCategory,
-      title: `Consultation réelle programmée — ${sheet.doctorName}`,
-      summary: `Rendez-vous le ${sheet.appointmentDate} à ${sheet.appointmentTime} · ${sheet.itemsToBring.length} élément(s) à apporter`,
-      consultation: sheet,
-    });
-  }
-
-  return events.sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-  );
 }
+
+// ---------- data access helpers ----------
+const userById = (uid: string) => db().users.find((u) => u.id === uid);
+
+function acceptedLink(patientId: string, doctorId: string): StoredLink | undefined {
+  return db().links.find((l) => l.patientId === patientId && l.doctorId === doctorId && l.status === 'accepted');
+}
+
+/** Patient themself, or a doctor with an accepted link. Returns the effective meal-sharing consent. */
+function authorizePatientData(user: StoredUser, patientId: string): {patient: StoredUser; shareMeals: boolean} {
+  const patient = userById(patientId);
+  if (!patient || patient.role !== 'patient') throw notFound('Patient introuvable.');
+  if (user.id === patientId) return {patient, shareMeals: true};
+  if (user.role === 'doctor') {
+    const link = acceptedLink(patientId, user.id);
+    if (link) return {patient, shareMeals: link.shareMeals};
+  }
+  throw forbidden("Ce patient n'a pas autorisé l'accès à ses données.");
+}
+
+function linkView(l: StoredLink): CareLink {
+  return {
+    ...l,
+    patientName: userById(l.patientId)?.name ?? '—',
+    doctorName: userById(l.doctorId)?.name ?? '—',
+  };
+}
+
+const targets = (p: StoredUser) => [p.profile?.targetMin ?? 70, p.profile?.targetMax ?? 180] as const;
 
 export function createApiApp() {
   const app = express();
-  app.use(express.json({limit: '25mb'}));
-
-  // Prevent CDN/browser caching of live API JSON and hydrate from remote KV when configured
-  app.use('/api', async (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    if (KV_URL && KV_TOKEN) {
-      await hydrateFromRemoteKv();
-    }
+  app.disable('x-powered-by');
+  app.use(express.json({limit: '2mb'}));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
     next();
   });
 
-  const storage = IS_VERCEL
-    ? multer.memoryStorage()
-    : multer.diskStorage({
-        destination: (_req, _file, cb) => {
-          ensureDirectories();
-          cb(null, UPLOADS_DIR);
-        },
-        filename: (_req, file, cb) => {
-          const ext = path.extname(file.originalname) || '.bin';
-          const safeExt = ext.replace(/[^a-zA-Z0-9.]/g, '');
-          const uniqueName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${safeExt}`;
-          cb(null, uniqueName);
-        },
-      });
-
+  const ALLOWED_UPLOAD = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/;
   const upload = multer({
-    storage,
-    limits: {fileSize: IS_VERCEL ? 4 * 1024 * 1024 : 100 * 1024 * 1024},
+    storage: multer.diskStorage({
+      destination: UPLOADS_DIR,
+      filename: (_q, f, cb) => {
+        const ext = path.extname(f.originalname).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 8) || '.bin';
+        cb(null, `${crypto.randomBytes(16).toString('hex')}${ext}`);
+      },
+    }),
+    limits: {fileSize: 10 * 1024 * 1024},
+    fileFilter: (_q, f, cb) => cb(null, ALLOWED_UPLOAD.test(f.mimetype)),
   });
+  const memUpload = multer({storage: multer.memoryStorage(), limits: {fileSize: 8 * 1024 * 1024}});
+  // Unguessable filenames; images only render in <img>, never executed.
+  app.use('/uploads', express.static(UPLOADS_DIR, {setHeaders: (r) => r.setHeader('X-Content-Type-Options', 'nosniff')}));
 
-  if (!IS_VERCEL) {
-    ensureDirectories();
-    app.use('/uploads', express.static(UPLOADS_DIR));
+  type Req = express.Request & {user: StoredUser};
+
+  function authenticate(req: express.Request): StoredUser | null {
+    const h = req.headers.authorization;
+    const token = h?.startsWith('Bearer ') ? h.slice(7).trim() : typeof req.query.token === 'string' ? req.query.token : null;
+    const t = token && verifyToken(token);
+    if (!t) return null;
+    const u = userById(t.id);
+    return u && u.status === 'active' ? u : null;
   }
 
-  function getAuthUser(req: express.Request): AuthUser | null {
-    const authHeader = req.headers.authorization;
-    const queryToken =
-      typeof req.query.token === 'string' ? req.query.token : null;
-    const token = authHeader?.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : queryToken;
-    if (!token) return null;
-
-    const user = verifyToken(token);
-    if (!user) return null;
-
-    if (user.role === 'doctor') {
-      const db = loadDatabase();
-      const doctor = db.doctors.find((d) => d.id === user.id);
-      if (doctor) {
-        if (doctor.status === 'suspended') return null;
-        return {
-          id: doctor.id,
-          role: 'doctor',
-          name: doctor.name,
-          email: doctor.email,
-          category: doctor.category,
-        };
-      }
-    }
-
-    return user;
-  }
-
-  function requireAuth(
-    roles?: Array<'patient' | 'doctor' | 'admin'>,
-  ): express.RequestHandler {
-    return (req, res, next) => {
-      const user = getAuthUser(req);
-      if (!user) {
-        res.status(401).json({error: 'Authentification requise.'});
-        return;
-      }
-      if (roles && !roles.includes(user.role)) {
-        res.status(403).json({error: 'Accès non autorisé pour ce profil.'});
-        return;
-      }
-      (req as express.Request & {authUser: AuthUser}).authUser = user;
+  const guard =
+    (...roles: UserRole[]): express.RequestHandler =>
+    (req, res, next) => {
+      const u = authenticate(req);
+      if (!u) return void res.status(401).json({error: 'Authentification requise.'});
+      if (roles.length && !roles.includes(u.role)) return void res.status(403).json({error: 'Accès non autorisé pour ce profil.'});
+      (req as Req).user = u;
       next();
     };
-  }
 
-  // --- HEALTH & CAPABILITIES ---
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      persistent: !IS_VERCEL || Boolean(KV_URL && KV_TOKEN),
-      realtime: !IS_VERCEL,
-    });
-  });
+  // Wrap async handlers so thrown HttpErrors become JSON responses.
+  const h =
+    (fn: (req: Req, res: express.Response) => unknown | Promise<unknown>): express.RequestHandler =>
+    (req, res, next) => {
+      Promise.resolve(fn(req as Req, res)).catch(next);
+    };
 
-  // --- REAL-TIME SSE STREAM ---
-  app.get('/api/events', (req, res) => {
-    if (IS_VERCEL) {
-      res.status(204).end();
-      return;
-    }
+  // ---------- health ----------
+  app.get('/api/health', (_req, res) => res.json({ok: true, ai: aiAvailable()}));
 
-    const user = getAuthUser(req);
-    if (!user) {
-      res.status(401).json({error: 'Non authentifié.'});
-      return;
-    }
-
+  app.get('/api/events', guard(), (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders?.();
-
-    const clientId = crypto.randomUUID();
-    sseClients.set(clientId, {id: clientId, user, res});
-    res.write(`event: connected\ndata: ${JSON.stringify({ok: true})}\n\n`);
-
-    const keepAlive = setInterval(() => {
-      try {
-        res.write(': keepalive\n\n');
-      } catch {
-        clearInterval(keepAlive);
-        sseClients.delete(clientId);
-      }
-    }, 20000);
-
+    res.flushHeaders();
+    const cid = id();
+    sse.set(cid, {userId: (req as Req).user.id, res});
+    res.write('event: connected\ndata: {}\n\n');
+    const ka = setInterval(() => res.write(': ka\n\n'), 20000);
     req.on('close', () => {
-      clearInterval(keepAlive);
-      sseClients.delete(clientId);
+      clearInterval(ka);
+      sse.delete(cid);
     });
   });
 
-  // --- AUTH ENDPOINTS ---
-  app.post('/api/auth/register', async (req, res) => {
-    const {name, email, phone, password} = req.body as {
-      name?: string;
-      email?: string;
-      phone?: string;
-      password?: string;
-    };
-
-    if (!name?.trim() || !email?.trim() || !phone?.trim() || !password) {
-      res.status(400).json({
-        error:
-          'Veuillez renseigner votre nom, e-mail, numéro de téléphone et mot de passe.',
-      });
-      return;
-    }
-
-    const normEmail = normalizeEmail(email);
-    const normPhone = normalizePhone(phone);
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normEmail)) {
-      res.status(400).json({error: 'Adresse e-mail invalide.'});
-      return;
-    }
-
-    if (normPhone.replace(/\+/g, '').length < 7) {
-      res.status(400).json({
-        error: 'Numéro de téléphone invalide (minimum 7 chiffres requis).',
-      });
-      return;
-    }
-
-    if (password.length < 6) {
-      res.status(400).json({
-        error: 'Le mot de passe doit contenir au moins 6 caractères.',
-      });
-      return;
-    }
-
-    const db = loadDatabase();
-
-    if (
-      normEmail === SUPER_ADMIN_EMAIL ||
-      db.patients.some((p) => p.normalizedEmail === normEmail) ||
-      db.doctors.some((d) => d.normalizedEmail === normEmail)
-    ) {
-      res.status(409).json({
-        error:
-          "Cette adresse e-mail est déjà utilisée. Chaque adresse e-mail ne peut être utilisée qu'une seule fois.",
-      });
-      return;
-    }
-
-    if (db.patients.some((p) => p.normalizedPhone === normPhone)) {
-      res.status(409).json({
-        error:
-          'Ce numéro de téléphone est déjà enregistré sur la plateforme. Unicité requise pour garantir votre sécurité.',
-      });
-      return;
-    }
-
-    const newPatient: StoredPatient = {
-      id: `pat-${crypto.randomUUID()}`,
-      name: name.trim(),
-      email: email.trim(),
-      normalizedEmail: normEmail,
-      phone: phone.trim(),
-      normalizedPhone: normPhone,
+  // ---------- auth ----------
+  app.post('/api/auth/register', h((req, res) => {
+    const name = str(req.body.name, 80);
+    const email = normEmail(str(req.body.email, 120));
+    const password = String(req.body.password ?? '');
+    const phone = str(req.body.phone, 30);
+    if (name.length < 2) throw bad('Nom requis.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Email invalide.');
+    if (password.length < 8) throw bad('Mot de passe : 8 caractères minimum.');
+    if (db().users.some((u) => u.normalizedEmail === email)) throw new HttpError(409, 'Un compte existe déjà avec cet email.');
+    const dt = req.body.diabetesType;
+    const user: StoredUser = {
+      id: id(),
+      role: 'patient', // public sign-up is patient-only; doctors/labs are created by an admin
+      name,
+      email,
+      normalizedEmail: email,
+      phone,
       passwordHash: hashPassword(password),
-      createdAt: new Date().toISOString(),
-    };
-
-    db.patients.push(newPatient);
-    await saveDatabase(db);
-
-    const authUser: AuthUser = {
-      id: newPatient.id,
-      role: 'patient',
-      name: newPatient.name,
-      email: newPatient.email,
-      phone: newPatient.phone,
-    };
-
-    const token = signToken(authUser);
-    broadcastEvent('sync', {scope: 'admin'}, (u) => u.role === 'admin');
-    res.status(201).json({token, user: authUser});
-  });
-
-  app.post('/api/auth/login', (req, res) => {
-    const {email, password} = req.body as {email?: string; password?: string};
-    if (!email?.trim() || !password) {
-      res
-        .status(400)
-        .json({error: 'Veuillez saisir votre e-mail et votre mot de passe.'});
-      return;
-    }
-
-    const normEmail = normalizeEmail(email);
-
-    // 1. Super Admin
-    if (normEmail === SUPER_ADMIN_EMAIL) {
-      if (password !== SUPER_ADMIN_PASSWORD) {
-        res.status(401).json({error: 'Identifiants administrateur incorrects.'});
-        return;
-      }
-      const adminUser: AuthUser = {
-        id: 'super-admin',
-        role: 'admin',
-        name: 'Super Administrateur',
-        email: SUPER_ADMIN_EMAIL,
-      };
-      const token = signToken(adminUser);
-      res.json({token, user: adminUser});
-      return;
-    }
-
-    const db = loadDatabase();
-
-    // 2. Doctor
-    const doctor = db.doctors.find((d) => d.normalizedEmail === normEmail);
-    if (doctor) {
-      if (doctor.status === 'suspended') {
-        res.status(403).json({
-          error:
-            "Ce compte médecin est actuellement suspendu par l'administrateur.",
-        });
-        return;
-      }
-      if (!verifyPassword(password, doctor.passwordHash)) {
-        res.status(401).json({error: 'Mot de passe incorrect.'});
-        return;
-      }
-      const docUser: AuthUser = {
-        id: doctor.id,
-        role: 'doctor',
-        name: doctor.name,
-        email: doctor.email,
-        category: doctor.category,
-      };
-      const token = signToken(docUser);
-      res.json({token, user: docUser});
-      return;
-    }
-
-    // 3. Patient
-    const patient = db.patients.find((p) => p.normalizedEmail === normEmail);
-    if (!patient || !verifyPassword(password, patient.passwordHash)) {
-      res
-        .status(401)
-        .json({error: 'Adresse e-mail ou mot de passe incorrect.'});
-      return;
-    }
-
-    const patientUser: AuthUser = {
-      id: patient.id,
-      role: 'patient',
-      name: patient.name,
-      email: patient.email,
-      phone: patient.phone,
-    };
-
-    const token = signToken(patientUser);
-    res.json({token, user: patientUser});
-  });
-
-  app.get('/api/auth/me', (req, res) => {
-    const user = getAuthUser(req);
-    if (!user) {
-      res.status(401).json({error: 'Session expirée ou invalide.'});
-      return;
-    }
-    res.json({user});
-  });
-
-  app.post('/api/auth/logout', (_req, res) => {
-    res.json({ok: true});
-  });
-
-  // --- FILE UPLOAD ---
-  app.post('/api/upload', requireAuth(), upload.single('file'), (req, res) => {
-    if (!req.file) {
-      res.status(400).json({error: 'Aucun fichier reçu.'});
-      return;
-    }
-
-    if (IS_VERCEL && req.file.buffer) {
-      const mime = req.file.mimetype || 'application/octet-stream';
-      const base64 = req.file.buffer.toString('base64');
-      res.json({
-        url: `data:${mime};base64,${base64}`,
-        name: req.file.originalname,
-        mimeType: mime,
-        size: req.file.size,
-      });
-      return;
-    }
-
-    res.json({
-      url: `/uploads/${req.file.filename}`,
-      name: req.file.originalname,
-      mimeType: req.file.mimetype,
-      size: req.file.size,
-    });
-  });
-
-  // --- SUPER ADMIN ENDPOINTS ---
-  app.get('/api/admin/doctors', requireAuth(['admin']), (_req, res) => {
-    const db = loadDatabase();
-    const doctors = db.doctors.map((d) => ({
-      id: d.id,
-      name: d.name,
-      email: d.email,
-      category: d.category,
-      status: d.status,
-      createdAt: d.createdAt,
-      plainPassword: d.plainPassword,
-    }));
-    res.json({doctors});
-  });
-
-  app.post('/api/admin/doctors', requireAuth(['admin']), async (req, res) => {
-    const {name, category, email, password} = req.body as {
-      name?: string;
-      category?: MedicalCategoryId;
-      email?: string;
-      password?: string;
-    };
-
-    if (!name?.trim() || !category || !email?.trim() || !password?.trim()) {
-      res.status(400).json({
-        error:
-          'Veuillez renseigner le nom du médecin, sa catégorie, son e-mail et son mot de passe.',
-      });
-      return;
-    }
-
-    const normEmail = normalizeEmail(email);
-    const db = loadDatabase();
-
-    if (
-      normEmail === SUPER_ADMIN_EMAIL ||
-      db.patients.some((p) => p.normalizedEmail === normEmail) ||
-      db.doctors.some((d) => d.normalizedEmail === normEmail)
-    ) {
-      res.status(409).json({
-        error: "Cette adresse e-mail est déjà utilisée sur la plateforme.",
-      });
-      return;
-    }
-
-    const newDoctor: StoredDoctor = {
-      id: `doc-${crypto.randomUUID()}`,
-      name: name.trim(),
-      email: email.trim(),
-      normalizedEmail: normEmail,
-      category,
       status: 'active',
-      passwordHash: hashPassword(password),
-      plainPassword: password,
-      createdAt: new Date().toISOString(),
-    };
-
-    db.doctors.push(newDoctor);
-    await saveDatabase(db);
-
-    broadcastEvent('sync', {scope: 'admin'}, (u) => u.role === 'admin');
-
-    res.status(201).json({
-      doctor: {
-        id: newDoctor.id,
-        name: newDoctor.name,
-        email: newDoctor.email,
-        category: newDoctor.category,
-        status: newDoctor.status,
-        createdAt: newDoctor.createdAt,
-        plainPassword: newDoctor.plainPassword,
+      createdAt: now(),
+      profile: {
+        diabetesType: ['type1', 'type2', 'gestationnel', 'autre'].includes(dt) ? dt : undefined,
+        targetMin: 70,
+        targetMax: 180,
       },
-    });
-  });
-
-  app.patch('/api/admin/doctors/:id', requireAuth(['admin']), async (req, res) => {
-    const {id} = req.params;
-    const {status, category, password} = req.body as {
-      status?: 'active' | 'suspended';
-      category?: MedicalCategoryId;
-      password?: string;
     };
+    db().users.push(user);
+    save();
+    res.status(201).json({token: signToken(user.id, user.role), user: publicUser(user)});
+  }));
 
-    const db = loadDatabase();
-    const doctor = db.doctors.find((d) => d.id === id);
-    if (!doctor) {
-      res.status(404).json({error: 'Médecin introuvable.'});
-      return;
+  app.post('/api/auth/login', h((req, res) => {
+    const email = normEmail(str(req.body.email, 120));
+    const key = `${req.ip}|${email}`;
+    if (throttled(key)) throw new HttpError(429, 'Trop de tentatives. Réessayez dans quelques minutes.');
+    const u = db().users.find((x) => x.normalizedEmail === email);
+    if (!u || !verifyPassword(String(req.body.password ?? ''), u.passwordHash)) {
+      recordFailure(key);
+      throw new HttpError(401, 'Email ou mot de passe incorrect.');
     }
+    if (u.status !== 'active') throw forbidden('Compte suspendu.');
+    clearFailures(key);
+    res.json({token: signToken(u.id, u.role), user: publicUser(u)});
+  }));
 
-    if (status) doctor.status = status;
-    if (category) doctor.category = category;
-    if (password && password.trim().length >= 6) {
-      doctor.passwordHash = hashPassword(password.trim());
-      doctor.plainPassword = password.trim();
+  app.get('/api/auth/me', guard(), h((req, res) => res.json({user: publicUser(req.user)})));
+
+  app.patch('/api/auth/me', guard(), h((req, res) => {
+    const u = req.user;
+    const b = req.body;
+    if (b.name !== undefined) u.name = str(b.name, 80) || u.name;
+    if (b.phone !== undefined) u.phone = str(b.phone, 30);
+    if (u.role === 'patient') {
+      const p = (u.profile ??= {targetMin: 70, targetMax: 180});
+      if (b.targetMin !== undefined || b.targetMax !== undefined) {
+        const lo = Number(b.targetMin ?? p.targetMin);
+        const hi = Number(b.targetMax ?? p.targetMax);
+        if (!(lo >= 50 && hi <= 300 && lo < hi)) throw bad('Cible invalide (50–300 mg/dL, min < max).');
+        p.targetMin = lo;
+        p.targetMax = hi;
+      }
+      if (['type1', 'type2', 'gestationnel', 'autre'].includes(b.diabetesType)) p.diabetesType = b.diabetesType;
+      if (b.birthYear !== undefined) {
+        const y = Number(b.birthYear);
+        if (y >= 1900 && y <= new Date().getFullYear()) p.birthYear = y;
+      }
     }
-
-    await saveDatabase(db);
-    broadcastEvent('sync', {scope: 'admin'}, (u) => u.role === 'admin');
-
-    res.json({
-      doctor: {
-        id: doctor.id,
-        name: doctor.name,
-        email: doctor.email,
-        category: doctor.category,
-        status: doctor.status,
-        createdAt: doctor.createdAt,
-        plainPassword: doctor.plainPassword,
-      },
-    });
-  });
-
-  app.delete('/api/admin/doctors/:id', requireAuth(['admin']), async (req, res) => {
-    const {id} = req.params;
-    const db = loadDatabase();
-    const index = db.doctors.findIndex((d) => d.id === id);
-    if (index === -1) {
-      res.status(404).json({error: 'Médecin introuvable.'});
-      return;
+    if (u.role === 'lab' && b.schedule) u.schedule = parseSchedule(b.schedule);
+    if (u.role === 'lab') {
+      if (b.address !== undefined) u.address = str(b.address, 200);
+      if (b.city !== undefined) u.city = str(b.city, 80);
     }
-    db.doctors.splice(index, 1);
-    await saveDatabase(db);
-    broadcastEvent('sync', {scope: 'admin'}, (u) => u.role === 'admin');
+    if (u.role === 'doctor') {
+      if (b.clinic !== undefined) u.clinic = str(b.clinic, 200);
+      if (b.specialty !== undefined) u.specialty = str(b.specialty, 80);
+    }
+    save();
+    res.json({user: publicUser(u)});
+  }));
+
+  app.post('/api/auth/password', guard(), h((req, res) => {
+    const u = req.user;
+    if (!verifyPassword(String(req.body.current ?? ''), u.passwordHash)) throw bad('Mot de passe actuel incorrect.');
+    const next = String(req.body.next ?? '');
+    if (next.length < 8) throw bad('Mot de passe : 8 caractères minimum.');
+    u.passwordHash = hashPassword(next);
+    save();
     res.json({ok: true});
-  });
+  }));
 
-  app.get('/api/admin/overview', requireAuth(['admin']), (_req, res) => {
-    const db = loadDatabase();
+  app.post('/api/upload', guard(), upload.single('file'), h((req, res) => {
+    const f = (req as unknown as {file?: Express.Multer.File}).file;
+    if (!f) throw bad('Fichier manquant ou type non autorisé (images ou PDF, 10 Mo max).');
+    res.json({url: `/uploads/${f.filename}`, name: f.originalname, mimeType: f.mimetype});
+  }));
+
+  // ---------- reference data (filled by the medical expert) ----------
+  app.get('/api/reference', guard(), h((_req, res) => {
     res.json({
-      totalDoctors: db.doctors.length,
-      activeDoctors: db.doctors.filter((d) => d.status === 'active').length,
-      totalPatients: db.patients.length,
-      totalDossiers: db.dossiers.length,
-      totalConsultations: db.consultations.length,
-      dossiers: db.dossiers.map((d) => ({
-        id: d.id,
-        referenceCode: d.referenceCode,
-        patientName: d.patientName,
-        category: d.category,
-        status: d.status,
-        createdAt: d.createdAt,
-      })),
+      foods: referenceFoods(),
+      mealGuidelines: reference('meal-guidelines.json'),
+      glucoseThresholds: reference('glucose-thresholds.json'),
+      labTests: reference('lab-tests.json'),
     });
-  });
+  }));
 
-  // --- PATIENT ENDPOINTS ---
-  app.get('/api/dossiers', requireAuth(['patient']), (req, res) => {
-    const user = (req as express.Request & {authUser: AuthUser}).authUser;
-    const db = loadDatabase();
-    const dossiers = db.dossiers
-      .filter((d) => d.patientId === user.id)
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-    res.json({dossiers});
-  });
+  // ---------- directory ----------
+  app.get('/api/directory', guard(), h((_req, res) => {
+    const entries: DirectoryEntry[] = db()
+      .users.filter((u) => (u.role === 'doctor' || u.role === 'lab') && u.status === 'active')
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        role: u.role as 'doctor' | 'lab',
+        specialty: u.specialty,
+        clinic: u.clinic,
+        address: u.address,
+        city: u.city,
+      }));
+    res.json({entries});
+  }));
 
-  app.post('/api/dossiers', requireAuth(['patient']), async (req, res) => {
-    const user = (req as express.Request & {authUser: AuthUser}).authUser;
-    const {
-      category,
-      anatomicalZone,
-      symptoms,
-      healthDetails,
-      mriImages,
-      documents,
-      videoUrl,
-    } = req.body as {
-      category?: MedicalCategoryId;
-      anatomicalZone?: string;
-      symptoms?: string;
-      healthDetails?: string;
-      mriImages?: Array<{url: string; name: string; mimeType?: string}>;
-      documents?: Array<{url: string; name: string; mimeType?: string}>;
-      videoUrl?: string | null;
-    };
+  // ---------- care links (consent) ----------
+  app.get('/api/links', guard('patient', 'doctor'), h((req, res) => {
+    const mine = db().links.filter((l) => (req.user.role === 'patient' ? l.patientId : l.doctorId) === req.user.id);
+    res.json({links: mine.map(linkView).sort((a, b) => b.createdAt.localeCompare(a.createdAt))});
+  }));
 
-    if (!category) {
-      res.status(400).json({error: 'Veuillez choisir une catégorie médicale.'});
-      return;
-    }
-
-    const cleanSymptoms = (symptoms || '').trim();
-    const cleanDetails = (healthDetails || '').trim();
-    const cleanMri = Array.isArray(mriImages) ? mriImages : [];
-    const cleanDocs = Array.isArray(documents) ? documents : [];
-    const cleanVideo = videoUrl || null;
-
-    const hasAnyContent =
-      Boolean(cleanSymptoms) ||
-      Boolean(cleanDetails) ||
-      cleanMri.length > 0 ||
-      cleanDocs.length > 0 ||
-      Boolean(cleanVideo);
-
-    if (!hasAnyContent) {
-      res.status(400).json({
-        error:
-          'Veuillez fournir au moins un élément : une description écrite, une image IRM/Radio, un document ou une vidéo explicative.',
-      });
-      return;
-    }
-
-    const db = loadDatabase();
-    const now = new Date().toISOString();
-
-    const newDossier: MedicalDossier = {
-      id: `dos-${crypto.randomUUID()}`,
-      referenceCode: generateReferenceCode('MED'),
-      patientId: user.id,
-      patientName: user.name,
-      patientEmail: user.email,
-      patientPhone: user.phone || '',
-      category,
-      anatomicalZone: (anatomicalZone || '').trim(),
-      symptoms: cleanSymptoms,
-      healthDetails: cleanDetails,
-      mriImages: cleanMri,
-      documents: cleanDocs,
-      videoUrl: cleanVideo,
-      status: 'en_attente',
-      responses: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    db.dossiers.push(newDossier);
-    await saveDatabase(db);
-
-    // Instant real-time broadcast to doctors in this category, the patient, and admin
-    broadcastEvent(
-      'sync',
-      {scope: 'dossier', category: newDossier.category},
-      (u) =>
-        u.role === 'admin' ||
-        (u.role === 'patient' && u.id === user.id) ||
-        (u.role === 'doctor' && u.category === newDossier.category),
+  app.post('/api/links', guard('patient'), h((req, res) => {
+    const doctor = userById(str(req.body.doctorId, 60));
+    if (!doctor || doctor.role !== 'doctor' || doctor.status !== 'active') throw notFound('Médecin introuvable.');
+    const existing = db().links.find(
+      (l) => l.patientId === req.user.id && l.doctorId === doctor.id && (l.status === 'pending' || l.status === 'accepted'),
     );
-
-    res.status(201).json({dossier: newDossier});
-  });
-
-  app.get('/api/consultations', requireAuth(['patient']), (req, res) => {
-    const user = (req as express.Request & {authUser: AuthUser}).authUser;
-    const db = loadDatabase();
-    const consultations = db.consultations
-      .filter((c) => c.patientId === user.id)
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-    res.json({consultations});
-  });
-
-  app.get('/api/history', requireAuth(['patient']), (req, res) => {
-    const user = (req as express.Request & {authUser: AuthUser}).authUser;
-    const db = loadDatabase();
-    const history = buildHistoryForPatient(db, user.id);
-    res.json({history});
-  });
-
-  // --- DOCTOR ENDPOINTS ---
-  app.get('/api/doctor/dossiers', requireAuth(['doctor']), (req, res) => {
-    const user = (req as express.Request & {authUser: AuthUser}).authUser;
-    const db = loadDatabase();
-    const dossiers = db.dossiers
-      .filter((d) => d.category === user.category)
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-    res.json({dossiers});
-  });
-
-  app.get(
-    '/api/doctor/patients/:patientId/history',
-    requireAuth(['doctor']),
-    (req, res) => {
-      const user = (req as express.Request & {authUser: AuthUser}).authUser;
-      const {patientId} = req.params;
-      const db = loadDatabase();
-      const hasDossierInCategory = db.dossiers.some(
-        (d) => d.patientId === patientId && d.category === user.category,
-      );
-      if (!hasDossierInCategory) {
-        res.status(403).json({
-          error:
-            'Ce patient ne possède pas de dossier dans votre catégorie médicale.',
-        });
-        return;
-      }
-      const history = buildHistoryForPatient(db, patientId, user.category);
-      res.json({history});
-    },
-  );
-
-  app.post(
-    '/api/doctor/dossiers/:id/respond',
-    requireAuth(['doctor']),
-    async (req, res) => {
-      const user = (req as express.Request & {authUser: AuthUser}).authUser;
-      const {id} = req.params;
-      const {textResponse, audioUrl, videoUrl, status} = req.body as {
-        textResponse?: string;
-        audioUrl?: string | null;
-        videoUrl?: string | null;
-        status?: DossierStatus;
-      };
-
-      const cleanText = (textResponse || '').trim();
-      const cleanAudio = audioUrl || null;
-      const cleanVideo = videoUrl || null;
-
-      if (!cleanText && !cleanAudio && !cleanVideo) {
-        res.status(400).json({
-          error:
-            'Veuillez fournir au moins une réponse écrite, un message vocal ou une vidéo explicative.',
-        });
-        return;
-      }
-
-      const db = loadDatabase();
-      const dossier = db.dossiers.find((d) => d.id === id);
-      if (!dossier) {
-        res.status(404).json({error: 'Dossier médical introuvable.'});
-        return;
-      }
-
-      if (dossier.category !== user.category) {
-        res.status(403).json({
-          error:
-            'Vous ne pouvez répondre qu’aux dossiers de votre catégorie médicale.',
-        });
-        return;
-      }
-
-      const newResponse: DoctorResponse = {
-        id: `resp-${crypto.randomUUID()}`,
-        doctorId: user.id,
-        doctorName: user.name,
-        doctorCategory: user.category!,
-        textResponse: cleanText,
-        audioUrl: cleanAudio,
-        videoUrl: cleanVideo,
-        createdAt: new Date().toISOString(),
-      };
-
-      dossier.responses.push(newResponse);
-      dossier.status = status || 'traite';
-      dossier.updatedAt = new Date().toISOString();
-      await saveDatabase(db);
-
-      // Instant push to that specific patient & category doctors
-      broadcastEvent(
-        'sync',
-        {scope: 'response', dossierId: dossier.id},
-        (u) =>
-          (u.role === 'patient' && u.id === dossier.patientId) ||
-          (u.role === 'doctor' && u.category === dossier.category),
-      );
-
-      res.status(201).json({dossier, response: newResponse});
-    },
-  );
-
-  app.get('/api/doctor/consultations', requireAuth(['doctor']), (req, res) => {
-    const user = (req as express.Request & {authUser: AuthUser}).authUser;
-    const db = loadDatabase();
-    const consultations = db.consultations
-      .filter((c) => c.doctorCategory === user.category)
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-    res.json({consultations});
-  });
-
-  app.post('/api/doctor/consultations', requireAuth(['doctor']), async (req, res) => {
-    const user = (req as express.Request & {authUser: AuthUser}).authUser;
-    const {
-      patientId,
-      dossierId,
-      appointmentDate,
-      appointmentTime,
-      clinicLocation,
-      itemsToBring,
-      doctorNotes,
-      handwrittenSignature,
-    } = req.body as {
-      patientId?: string;
-      dossierId?: string | null;
-      appointmentDate?: string;
-      appointmentTime?: string;
-      clinicLocation?: string;
-      itemsToBring?: string[];
-      doctorNotes?: string;
-      handwrittenSignature?: string;
+    if (existing) throw new HttpError(409, existing.status === 'accepted' ? 'Déjà relié à ce médecin.' : 'Demande déjà en attente.');
+    const link: StoredLink = {
+      id: id(),
+      patientId: req.user.id,
+      doctorId: doctor.id,
+      status: 'pending',
+      shareMeals: req.body.shareMeals !== false,
+      createdAt: now(),
+      updatedAt: now(),
     };
+    db().links.push(link);
+    save();
+    notify(doctor.id, 'link_request', 'Nouvelle demande de suivi', `${req.user.name} souhaite être suivi(e) par vous.`, link.id);
+    res.status(201).json({link: linkView(link)});
+  }));
 
-    if (!patientId || !appointmentDate?.trim() || !appointmentTime?.trim()) {
-      res.status(400).json({
-        error:
-          'Veuillez sélectionner le patient et préciser la date et l’heure du rendez-vous.',
-      });
-      return;
-    }
+  app.post('/api/links/:id/respond', guard('doctor'), h((req, res) => {
+    const l = db().links.find((x) => x.id === req.params.id && x.doctorId === req.user.id);
+    if (!l) throw notFound();
+    if (l.status !== 'pending') throw bad('Demande déjà traitée.');
+    l.status = req.body.accept ? 'accepted' : 'rejected';
+    l.updatedAt = now();
+    save();
+    notify(l.patientId, 'link_update', req.body.accept ? 'Demande acceptée' : 'Demande refusée', `${req.user.name} a ${req.body.accept ? 'accepté' : 'refusé'} votre demande de suivi.`, l.id);
+    res.json({link: linkView(l)});
+  }));
 
-    const db = loadDatabase();
-    const patient = db.patients.find((p) => p.id === patientId);
-    const fallbackDossier = dossierId
-      ? db.dossiers.find((d) => d.id === dossierId)
-      : db.dossiers.find((d) => d.patientId === patientId);
+  app.post('/api/links/:id/revoke', guard('patient', 'doctor'), h((req, res) => {
+    const l = db().links.find((x) => x.id === req.params.id && (x.patientId === req.user.id || x.doctorId === req.user.id));
+    if (!l) throw notFound();
+    if (l.status !== 'accepted' && l.status !== 'pending') throw bad('Lien déjà inactif.');
+    l.status = 'revoked';
+    l.updatedAt = now();
+    save();
+    const other = req.user.id === l.patientId ? l.doctorId : l.patientId;
+    notify(other, 'link_update', 'Suivi interrompu', `${req.user.name} a mis fin au partage de données.`, l.id);
+    res.json({link: linkView(l)});
+  }));
 
-    const pName = patient?.name || fallbackDossier?.patientName;
-    const pPhone = patient?.phone || fallbackDossier?.patientPhone || '';
-    const pEmail = patient?.email || fallbackDossier?.patientEmail || '';
+  app.patch('/api/links/:id/consent', guard('patient'), h((req, res) => {
+    const l = db().links.find((x) => x.id === req.params.id && x.patientId === req.user.id);
+    if (!l) throw notFound();
+    if (typeof req.body.shareMeals !== 'boolean') throw bad('shareMeals booléen requis.');
+    l.shareMeals = req.body.shareMeals;
+    l.updatedAt = now();
+    save();
+    res.json({link: linkView(l)});
+  }));
 
-    if (!pName) {
-      res.status(404).json({error: 'Patient introuvable.'});
-      return;
-    }
+  // ---------- glucose ----------
+  const CONTEXTS: GlucoseContext[] = ['a_jeun', 'avant_repas', 'apres_repas', 'coucher', 'autre'];
 
-    const cleanItems = Array.isArray(itemsToBring)
-      ? itemsToBring.map((i) => i.trim()).filter(Boolean)
-      : [];
+  function parseDate(v: unknown, fallback = new Date()): string {
+    if (v === undefined || v === null || v === '') return fallback.toISOString();
+    const d = new Date(String(v));
+    if (isNaN(d.getTime())) throw bad('Date invalide.');
+    if (d.getTime() > Date.now() + 5 * 60000) throw bad('La date ne peut pas être dans le futur.');
+    return d.toISOString();
+  }
 
-    if (cleanItems.length === 0 && !(doctorNotes || '').trim()) {
-      res.status(400).json({
-        error:
-          'Veuillez indiquer les documents/éléments à apporter ou des consignes pour la consultation réelle.',
-      });
-      return;
-    }
-
-    const newSheet: ConsultationSheet = {
-      id: `con-${crypto.randomUUID()}`,
-      referenceCode: generateReferenceCode('CON'),
-      patientId,
-      patientName: pName,
-      patientPhone: pPhone,
-      patientEmail: pEmail,
-      dossierId: dossierId || null,
-      doctorId: user.id,
-      doctorName: user.name,
-      doctorCategory: user.category!,
-      appointmentDate: appointmentDate.trim(),
-      appointmentTime: appointmentTime.trim(),
-      clinicLocation: (
-        clinicLocation || 'Cabinet Médical Dr.Med Rayen Bouazizi'
-      ).trim(),
-      itemsToBring: cleanItems,
-      doctorNotes: (doctorNotes || '').trim(),
-      handwrittenSignature: (handwrittenSignature || user.name).trim(),
-      createdAt: new Date().toISOString(),
+  app.post('/api/glucose', guard('patient'), h((req, res) => {
+    const value = Number(req.body.value);
+    if (!Number.isFinite(value) || value < 10 || value > 800) throw bad('Glycémie invalide (10–800 mg/dL).');
+    const context: GlucoseContext = CONTEXTS.includes(req.body.context) ? req.body.context : 'autre';
+    const reading: GlucoseReading = {
+      id: id(),
+      patientId: req.user.id,
+      value: Math.round(value),
+      context,
+      measuredAt: parseDate(req.body.measuredAt),
+      note: str(req.body.note, 500),
+      symptoms: Array.isArray(req.body.symptoms) ? req.body.symptoms.map((s: unknown) => str(s, 60)).filter(Boolean).slice(0, 10) : [],
+      createdAt: now(),
     };
-
-    db.consultations.push(newSheet);
-
-    if (dossierId) {
-      const dossier = db.dossiers.find((d) => d.id === dossierId);
-      if (dossier && dossier.category === user.category) {
-        dossier.status = 'consultation_requise';
-        dossier.updatedAt = new Date().toISOString();
+    db().readings.push(reading);
+    save();
+    // Neutral, non-diagnostic heads-up to the doctor for very low values.
+    if (reading.value < 54) {
+      for (const l of db().links.filter((x) => x.patientId === req.user.id && x.status === 'accepted')) {
+        notify(l.doctorId, 'message', 'Mesure basse enregistrée', `${req.user.name} a enregistré ${reading.value} mg/dL.`, req.user.id);
       }
     }
+    res.status(201).json({reading});
+  }));
 
-    await saveDatabase(db);
+  app.get('/api/patients/:pid/glucose', guard('patient', 'doctor'), h((req, res) => {
+    const {patient} = authorizePatientData(req.user, req.params.pid);
+    const days = Math.min(Number(req.query.days) || 30, 365);
+    const since = Date.now() - days * 86400000;
+    const readings = db()
+      .readings.filter((r) => r.patientId === patient.id && new Date(r.measuredAt).getTime() >= since)
+      .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
+    res.json({readings});
+  }));
 
-    broadcastEvent(
-      'sync',
-      {scope: 'consultation', consultationId: newSheet.id},
-      (u) =>
-        u.role === 'admin' ||
-        (u.role === 'patient' && u.id === patientId) ||
-        (u.role === 'doctor' && u.category === user.category),
-    );
+  app.delete('/api/glucose/:rid', guard('patient'), h((req, res) => {
+    const i = db().readings.findIndex((r) => r.id === req.params.rid && r.patientId === req.user.id);
+    if (i < 0) throw notFound();
+    db().readings.splice(i, 1);
+    save();
+    res.json({ok: true});
+  }));
 
-    res.status(201).json({consultation: newSheet});
+  app.get('/api/patients/:pid/stats', guard('patient', 'doctor'), h((req, res) => {
+    const {patient, shareMeals} = authorizePatientData(req.user, req.params.pid);
+    const days = Math.min(Number(req.query.days) || 30, 365);
+    const [lo, hi] = targets(patient);
+    const meals = shareMeals ? db().meals.filter((m) => m.patientId === patient.id) : [];
+    res.json({stats: computeStats(db().readings.filter((r) => r.patientId === patient.id), meals, days, lo, hi)});
+  }));
+
+  // ---------- meals ----------
+  const MEAL_TYPES: MealType[] = ['petit_dejeuner', 'dejeuner', 'diner', 'collation'];
+  const UNC: Uncertainty[] = ['faible', 'moyenne', 'elevee'];
+  const nn = (v: unknown, max = 5000) => Math.min(max, Math.max(0, Math.round(Number(v) * 10) / 10 || 0));
+
+  app.post('/api/ai/meal-analysis', guard('patient'), memUpload.single('image'), h(async (req, res) => {
+    const f = (req as unknown as {file?: Express.Multer.File}).file;
+    if (!f || !/^image\//.test(f.mimetype)) throw bad('Image requise.');
+    try {
+      const draft = await analyzeMealPhoto(f.buffer, f.mimetype, str(req.body.hint, 200));
+      res.json({draft, disclaimer: "Estimation indicative issue d'une photo — vérifiez et corrigez avant d'enregistrer."});
+    } catch (err) {
+      if (err instanceof Error && err.message === 'AI_UNAVAILABLE')
+        throw new HttpError(503, "Analyse IA indisponible (GEMINI_API_KEY non configurée). Saisissez le repas manuellement.");
+      console.error('meal analysis failed', err);
+      throw new HttpError(502, "L'analyse a échoué. Réessayez ou saisissez le repas manuellement.");
+    }
+  }));
+
+  app.post('/api/meals', guard('patient'), h((req, res) => {
+    const items: MealItem[] = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 30).map((i: Record<string, unknown>) => ({
+      name: str(i.name, 80) || 'Aliment',
+      grams: i.grams == null || i.grams === '' ? null : nn(i.grams),
+      carbsG: nn(i.carbsG),
+      kcal: nn(i.kcal),
+    }));
+    const t = req.body.totals ?? {};
+    const sum = (k: 'carbsG' | 'kcal') => items.reduce((s, i) => s + i[k], 0);
+    const photoUrl = str(req.body.photoUrl, 200);
+    if (photoUrl && !photoUrl.startsWith('/uploads/')) throw bad('photoUrl invalide.');
+    const meal: Meal = {
+      id: id(),
+      patientId: req.user.id,
+      mealType: MEAL_TYPES.includes(req.body.mealType) ? req.body.mealType : 'collation',
+      mealAt: parseDate(req.body.mealAt),
+      photoUrl: photoUrl || null,
+      description: str(req.body.description, 300),
+      items,
+      totals: {
+        carbsG: nn(t.carbsG ?? sum('carbsG')),
+        kcal: nn(t.kcal ?? sum('kcal')),
+        proteinG: nn(t.proteinG),
+        fatG: nn(t.fatG),
+      },
+      uncertainty: UNC.includes(req.body.uncertainty) ? req.body.uncertainty : 'elevee',
+      source: req.body.source === 'ia' ? 'ia' : 'manuel',
+      aiNotes: str(req.body.aiNotes, 600),
+      createdAt: now(),
+    };
+    db().meals.push(meal);
+    save();
+    res.status(201).json({meal});
+  }));
+
+  app.get('/api/patients/:pid/meals', guard('patient', 'doctor'), h((req, res) => {
+    const {patient, shareMeals} = authorizePatientData(req.user, req.params.pid);
+    if (!shareMeals) return res.json({meals: [], restricted: true});
+    const days = Math.min(Number(req.query.days) || 30, 365);
+    const since = Date.now() - days * 86400000;
+    const meals = db()
+      .meals.filter((m) => m.patientId === patient.id && new Date(m.mealAt).getTime() >= since)
+      .sort((a, b) => b.mealAt.localeCompare(a.mealAt));
+    res.json({meals, restricted: false});
+  }));
+
+  app.delete('/api/meals/:mid', guard('patient'), h((req, res) => {
+    const i = db().meals.findIndex((m) => m.id === req.params.mid && m.patientId === req.user.id);
+    if (i < 0) throw notFound();
+    db().meals.splice(i, 1);
+    save();
+    res.json({ok: true});
+  }));
+
+  // ---------- AI summary ----------
+  app.post('/api/patients/:pid/ai-summary', guard('patient', 'doctor'), h(async (req, res) => {
+    const {patient, shareMeals} = authorizePatientData(req.user, req.params.pid);
+    const days = [7, 14, 30, 90].includes(Number(req.body.days)) ? Number(req.body.days) : 14;
+    const [lo, hi] = targets(patient);
+    const readings = db().readings.filter((r) => r.patientId === patient.id);
+    const meals = shareMeals ? db().meals.filter((m) => m.patientId === patient.id).sort((a, b) => b.mealAt.localeCompare(a.mealAt)) : [];
+    const stats = computeStats(readings, meals, days, lo, hi);
+    const since = Date.now() - days * 86400000;
+    const notes = readings
+      .filter((r) => new Date(r.measuredAt).getTime() >= since && (r.note || r.symptoms.length))
+      .map((r) => `${r.measuredAt.slice(0, 10)} (${r.value} mg/dL) ${[...r.symptoms, r.note].filter(Boolean).join(' — ')}`);
+    const out = await aiSummary(stats, patient.name, meals, notes);
+    const summary = {
+      id: id(),
+      patientId: patient.id,
+      generatedById: req.user.id,
+      periodDays: days,
+      summary: out.summary,
+      observations: out.observations,
+      questionsForDoctor: out.questionsForDoctor,
+      stats,
+      engine: out.engine,
+      disclaimer: DISCLAIMER,
+      createdAt: now(),
+    };
+    db().aiSummaries.push(summary);
+    save();
+    res.status(201).json({summary});
+  }));
+
+  app.get('/api/patients/:pid/ai-summaries', guard('patient', 'doctor'), h((req, res) => {
+    const {patient} = authorizePatientData(req.user, req.params.pid);
+    const summaries = db()
+      .aiSummaries.filter((s) => s.patientId === patient.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 10);
+    res.json({summaries});
+  }));
+
+  // ---------- doctor: patient list ----------
+  app.get('/api/doctor/patients', guard('doctor'), h((req, res) => {
+    const rows: PatientSummaryRow[] = [];
+    for (const l of db().links.filter((x) => x.doctorId === req.user.id && x.status === 'accepted')) {
+      const p = userById(l.patientId);
+      if (!p) continue;
+      const rs = db().readings.filter((r) => r.patientId === p.id);
+      const [lo, hi] = targets(p);
+      const s = computeStats(rs, [], 7, lo, hi);
+      rows.push({
+        patient: {id: p.id, name: p.name, email: p.email, phone: p.phone, profile: p.profile},
+        linkId: l.id,
+        shareMeals: l.shareMeals,
+        lastReading: rs.sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0] ?? null,
+        stats7d: {count: s.count, mean: s.mean, timeInRangePct: s.timeInRangePct, below70Count: s.below70Count, gmi: s.gmi},
+        pendingLabRequests: db().labRequests.filter(
+          (r) => r.patientId === p.id && r.doctorId === req.user.id && !['resultats_disponibles', 'annulee'].includes(r.status),
+        ).length,
+      });
+    }
+    res.json({patients: rows});
+  }));
+
+  // ---------- messaging ----------
+  const threadMessages = (pid: string, did: string) =>
+    db().messages.filter((m) => m.patientId === pid && m.doctorId === did).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  app.get('/api/threads', guard('patient', 'doctor'), h((req, res) => {
+    const isP = req.user.role === 'patient';
+    const threads: Thread[] = db()
+      .links.filter((l) => (isP ? l.patientId : l.doctorId) === req.user.id && l.status === 'accepted')
+      .map((l) => {
+        const msgs = threadMessages(l.patientId, l.doctorId);
+        const other = isP ? l.doctorId : l.patientId;
+        return {
+          patientId: l.patientId,
+          doctorId: l.doctorId,
+          counterpartId: other,
+          counterpartName: userById(other)?.name ?? '—',
+          lastMessage: msgs.at(-1) ?? null,
+          unread: msgs.filter((m) => m.fromId !== req.user.id && !m.readAt).length,
+        };
+      });
+    res.json({threads});
+  }));
+
+  app.get('/api/messages/:otherId', guard('patient', 'doctor'), h((req, res) => {
+    const [pid, did] = req.user.role === 'patient' ? [req.user.id, req.params.otherId] : [req.params.otherId, req.user.id];
+    if (!acceptedLink(pid, did)) throw forbidden('Aucun suivi actif avec cet utilisateur.');
+    const msgs = threadMessages(pid, did);
+    let changed = false;
+    for (const m of msgs) if (m.fromId !== req.user.id && !m.readAt) ((m.readAt = now()), (changed = true));
+    if (changed) save();
+    res.json({messages: msgs});
+  }));
+
+  app.post('/api/messages/:otherId', guard('patient', 'doctor'), h((req, res) => {
+    const [pid, did] = req.user.role === 'patient' ? [req.user.id, req.params.otherId] : [req.params.otherId, req.user.id];
+    if (!acceptedLink(pid, did)) throw forbidden('Aucun suivi actif avec cet utilisateur.');
+    const text = str(req.body.text, 2000);
+    if (!text) throw bad('Message vide.');
+    const m: Message = {id: id(), patientId: pid, doctorId: did, fromId: req.user.id, text, createdAt: now(), readAt: null};
+    db().messages.push(m);
+    save();
+    notify(req.user.id === pid ? did : pid, 'message', `Message de ${req.user.name}`, text.slice(0, 120), req.user.id);
+    res.status(201).json({message: m});
+  }));
+
+  // ---------- notifications ----------
+  app.get('/api/notifications', guard(), h((req, res) => {
+    const list = db()
+      .notifications.filter((n) => n.userId === req.user.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 50);
+    res.json({notifications: list});
+  }));
+
+  app.post('/api/notifications/read', guard(), h((req, res) => {
+    for (const n of db().notifications) if (n.userId === req.user.id) n.read = true;
+    save();
+    res.json({ok: true});
+  }));
+
+  // ---------- lab: schedule, requests, appointments, results ----------
+  function parseSchedule(s: Partial<LabSchedule>): LabSchedule {
+    const d = DEFAULT_LAB_SCHEDULE;
+    const out: LabSchedule = {
+      openDays: Array.isArray(s.openDays) ? [...new Set(s.openDays.map(Number).filter((x) => x >= 0 && x <= 6))] : d.openDays,
+      opensAt: str(s.opensAt, 5) || d.opensAt,
+      closesAt: str(s.closesAt, 5) || d.closesAt,
+      slotMinutes: Number(s.slotMinutes) || d.slotMinutes,
+      capacity: Number(s.capacity) || d.capacity,
+    };
+    if (!hhmmValid(out.opensAt) || !hhmmValid(out.closesAt) || out.opensAt >= out.closesAt) throw bad('Horaires invalides.');
+    if (![5, 10, 15, 20, 30, 60].includes(out.slotMinutes)) throw bad('Durée de créneau invalide.');
+    if (out.capacity < 1 || out.capacity > 20) throw bad('Capacité invalide (1–20).');
+    return out;
+  }
+
+  const labSchedule = (lab: StoredUser) => lab.schedule ?? DEFAULT_LAB_SCHEDULE;
+
+  /** Free slots of a lab (computed from its weekly schedule minus real bookings). */
+  app.get('/api/labs/:labId/slots', guard(), h((req, res) => {
+    const lab = userById(req.params.labId);
+    if (!lab || lab.role !== 'lab' || lab.status !== 'active') throw notFound('Laboratoire introuvable.');
+    const days = Math.min(Number(req.query.days) || 14, 30);
+    res.json({slots: freeSlots(lab.id, labSchedule(lab), days), schedule: labSchedule(lab), simulated: !lab.schedule});
+  }));
+
+  function reqView(r: LabRequest): LabRequest {
+    return r;
+  }
+  const canSeeRequest = (u: StoredUser, r: LabRequest) =>
+    r.patientId === u.id || r.doctorId === u.id || r.labId === u.id;
+
+  app.get('/api/lab-requests', guard('patient', 'doctor', 'lab'), h((req, res) => {
+    const list = db()
+      .labRequests.filter((r) => canSeeRequest(req.user, r))
+      .filter((r) => (req.query.patientId ? r.patientId === req.query.patientId : true))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    res.json({requests: list.map(reqView)});
+  }));
+
+  // Doctor prescribes an analysis → sent to the chosen lab.
+  app.post('/api/lab-requests', guard('doctor'), h((req, res) => {
+    const patientId = str(req.body.patientId, 60);
+    const patient = userById(patientId);
+    if (!patient || !acceptedLink(patientId, req.user.id)) throw forbidden('Patient non relié.');
+    const lab = userById(str(req.body.labId, 60));
+    if (!lab || lab.role !== 'lab' || lab.status !== 'active') throw notFound('Laboratoire introuvable.');
+    const tests = (Array.isArray(req.body.tests) ? req.body.tests : []).map((t: unknown) => str(t, 80)).filter(Boolean).slice(0, 15);
+    if (!tests.length) throw bad('Choisissez au moins une analyse.');
+    const r: LabRequest = {
+      id: id(),
+      referenceCode: refCode('AN'),
+      patientId,
+      patientName: patient.name,
+      doctorId: req.user.id,
+      doctorName: req.user.name,
+      labId: lab.id,
+      labName: lab.name,
+      tests,
+      notes: str(req.body.notes, 500),
+      fasting: req.body.fasting === true,
+      status: 'demandee',
+      proposedSlots: [],
+      chosenSlot: null,
+      results: [],
+      resultsNote: '',
+      resultsAt: null,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    db().labRequests.push(r);
+    save();
+    notify(lab.id, 'lab_request', 'Nouvelle demande d’analyse', `${patient.name} — ${tests.join(', ')}`, r.id);
+    notify(patientId, 'lab_request', 'Analyse prescrite', `Dr ${req.user.name} a adressé une demande d'analyse à ${lab.name}.`, r.id);
+    res.status(201).json({request: r});
+  }));
+
+  const loadRequestFor = (u: StoredUser, rid: string) => {
+    const r = db().labRequests.find((x) => x.id === rid);
+    if (!r || !canSeeRequest(u, r)) throw notFound();
+    return r;
+  };
+
+  // Lab proposes slots (must be currently-free slots from its own schedule).
+  app.post('/api/lab-requests/:rid/propose', guard('lab'), h((req, res) => {
+    const r = loadRequestFor(req.user, req.params.rid);
+    if (!['demandee', 'creneaux_proposes'].includes(r.status)) throw bad('Statut incompatible.');
+    const free = new Map(freeSlots(req.user.id, labSchedule(req.user), 21).map((s) => [new Date(s.start).getTime(), s]));
+    const asked: string[] = Array.isArray(req.body.slots) ? req.body.slots : [];
+    const slots = asked.map((s) => free.get(new Date(s).getTime())).filter((s): s is NonNullable<typeof s> => !!s);
+    if (!slots.length || slots.length !== asked.length) throw bad("Un ou plusieurs créneaux ne sont plus disponibles.");
+    if (slots.length > 10) throw bad('10 créneaux maximum.');
+    r.proposedSlots = slots;
+    r.status = 'creneaux_proposes';
+    r.updatedAt = now();
+    save();
+    notify(r.patientId, 'lab_slots', 'Créneaux disponibles', `${r.labName} vous propose ${slots.length} créneau(x). Choisissez celui qui vous convient.`, r.id);
+    res.json({request: r});
+  }));
+
+  // Patient picks one of the proposed slots (capacity re-checked).
+  app.post('/api/lab-requests/:rid/book', guard('patient'), h((req, res) => {
+    const r = loadRequestFor(req.user, req.params.rid);
+    if (!['creneaux_proposes', 'rdv_demande'].includes(r.status)) throw bad("Aucun créneau n'est proposé pour cette demande.");
+    const wanted = new Date(String(req.body.start)).getTime();
+    const slot = r.proposedSlots.find((s) => new Date(s.start).getTime() === wanted);
+    if (!slot) throw bad("Ce créneau ne fait pas partie des propositions du laboratoire.");
+    const lab = userById(r.labId);
+    if (!lab) throw notFound();
+    if (slotLoad(lab.id, slot.start, r.id) >= labSchedule(lab).capacity) throw new HttpError(409, "Ce créneau vient d'être pris. Choisissez-en un autre.");
+    r.chosenSlot = slot;
+    r.status = 'rdv_demande';
+    r.updatedAt = now();
+    save();
+    notify(r.labId, 'lab_booked', 'Créneau choisi', `${r.patientName} a choisi le ${new Date(slot.start).toLocaleString('fr-FR')}.`, r.id);
+    res.json({request: r});
+  }));
+
+  app.post('/api/lab-requests/:rid/confirm', guard('lab'), h((req, res) => {
+    const r = loadRequestFor(req.user, req.params.rid);
+    if (r.status !== 'rdv_demande' || !r.chosenSlot) throw bad('Aucun rendez-vous à confirmer.');
+    r.status = 'rdv_confirme';
+    r.updatedAt = now();
+    save();
+    const when = new Date(r.chosenSlot.start).toLocaleString('fr-FR');
+    notify(r.patientId, 'lab_confirmed', 'Rendez-vous confirmé', `${r.labName} — ${when}${r.fasting ? ' (à jeun)' : ''}`, r.id);
+    notify(r.doctorId, 'lab_confirmed', 'Rendez-vous labo confirmé', `${r.patientName} — ${when}`, r.id);
+    res.json({request: r});
+  }));
+
+  // Lab releases validated results → patient & doctor.
+  app.post('/api/lab-requests/:rid/results', guard('lab'), h((req, res) => {
+    const r = loadRequestFor(req.user, req.params.rid);
+    if (!['rdv_confirme', 'rdv_demande', 'demandee', 'creneaux_proposes', 'resultats_disponibles'].includes(r.status)) throw bad('Statut incompatible.');
+    const lines: LabResultLine[] = (Array.isArray(req.body.results) ? req.body.results : []).slice(0, 40).map((l: Record<string, unknown>) => ({
+      test: str(l.test, 80),
+      value: str(l.value, 40),
+      unit: str(l.unit, 20),
+      refRange: str(l.refRange, 40),
+      flag: l.flag === 'bas' || l.flag === 'eleve' || l.flag === 'normal' ? l.flag : null,
+    }));
+    if (!lines.length || lines.some((l) => !l.test || !l.value)) throw bad('Chaque ligne doit avoir un test et une valeur.');
+    r.results = lines;
+    r.resultsNote = str(req.body.note, 800);
+    r.resultsAt = now();
+    r.status = 'resultats_disponibles';
+    r.updatedAt = now();
+    save();
+    notify(r.patientId, 'lab_results', 'Résultats disponibles', `${r.labName} — ${r.referenceCode}`, r.id);
+    notify(r.doctorId, 'lab_results', 'Résultats disponibles', `${r.patientName} — ${r.referenceCode}`, r.id);
+    res.json({request: r});
+  }));
+
+  app.post('/api/lab-requests/:rid/cancel', guard('patient', 'doctor', 'lab'), h((req, res) => {
+    const r = loadRequestFor(req.user, req.params.rid);
+    if (r.status === 'resultats_disponibles' || r.status === 'annulee') throw bad('Impossible d’annuler.');
+    r.status = 'annulee';
+    r.updatedAt = now();
+    save();
+    for (const uid of [r.patientId, r.doctorId, r.labId].filter((x) => x !== req.user.id))
+      notify(uid, 'lab_cancelled', 'Demande annulée', `${r.referenceCode} annulée par ${req.user.name}.`, r.id);
+    res.json({request: r});
+  }));
+
+  // ---------- admin ----------
+  app.get('/api/admin/users', guard('admin'), h((req, res) => {
+    const role = str(req.query.role, 10);
+    res.json({users: db().users.filter((u) => u.role !== 'admin' && (!role || u.role === role)).map(publicUser)});
+  }));
+
+  app.post('/api/admin/users', guard('admin'), h((req, res) => {
+    const role = req.body.role as UserRole;
+    if (role !== 'doctor' && role !== 'lab') throw bad("Rôle : 'doctor' ou 'lab'.");
+    const name = str(req.body.name, 80);
+    const email = normEmail(str(req.body.email, 120));
+    const password = String(req.body.password ?? '');
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Nom et email valides requis.');
+    if (password.length < 8) throw bad('Mot de passe : 8 caractères minimum.');
+    if (db().users.some((u) => u.normalizedEmail === email)) throw new HttpError(409, 'Email déjà utilisé.');
+    const u: StoredUser = {
+      id: id(),
+      role,
+      name,
+      email,
+      normalizedEmail: email,
+      phone: str(req.body.phone, 30),
+      passwordHash: hashPassword(password),
+      status: 'active',
+      createdAt: now(),
+      ...(role === 'doctor'
+        ? {specialty: str(req.body.specialty, 80) || 'Endocrinologie – Diabétologie', clinic: str(req.body.clinic, 200)}
+        : {address: str(req.body.address, 200), city: str(req.body.city, 80), schedule: DEFAULT_LAB_SCHEDULE}),
+    };
+    db().users.push(u);
+    save();
+    res.status(201).json({user: publicUser(u)});
+  }));
+
+  app.patch('/api/admin/users/:uid', guard('admin'), h((req, res) => {
+    const u = userById(req.params.uid);
+    if (!u || u.role === 'admin') throw notFound();
+    if (req.body.status === 'active' || req.body.status === 'suspended') u.status = req.body.status;
+    if (req.body.password) {
+      if (String(req.body.password).length < 8) throw bad('Mot de passe : 8 caractères minimum.');
+      u.passwordHash = hashPassword(String(req.body.password));
+    }
+    save();
+    res.json({user: publicUser(u)});
+  }));
+
+  // Aggregate counts only — admins never see clinical content.
+  app.get('/api/admin/overview', guard('admin'), h((_req, res) => {
+    const d = db();
+    const o: AdminOverview = {
+      patients: d.users.filter((u) => u.role === 'patient').length,
+      doctors: d.users.filter((u) => u.role === 'doctor').length,
+      labs: d.users.filter((u) => u.role === 'lab').length,
+      readings: d.readings.length,
+      meals: d.meals.length,
+      labRequests: d.labRequests.length,
+      activeLinks: d.links.filter((l) => l.status === 'accepted').length,
+    };
+    res.json(o);
+  }));
+
+  // ---------- errors ----------
+  app.use('/api', (_req, res) => res.status(404).json({error: 'Route inconnue.'}));
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err instanceof HttpError) return void res.status(err.status).json({error: err.message});
+    if (err instanceof multer.MulterError) return void res.status(400).json({error: `Fichier refusé : ${err.message}`});
+    if (err instanceof SyntaxError) return void res.status(400).json({error: 'JSON invalide.'});
+    console.error(err);
+    res.status(500).json({error: 'Erreur serveur.'});
   });
 
   return app;

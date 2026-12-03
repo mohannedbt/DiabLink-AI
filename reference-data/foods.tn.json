@@ -1,0 +1,9 @@
+{
+  "_comment": "EXEMPLES À VÉRIFIER/COMPLÉTER par la référente médicale. Valeurs pour 100 g d'aliment tel que consommé.",
+  "_sources": [],
+  "foods": [
+    {"name": "Couscous cuit", "carbsG": 23, "kcal": 112, "proteinG": 3.8, "fatG": 0.2, "fiberG": 1.4, "gi": 65, "portionG": 200, "household": "1 assiette", "advice": "limiter"},
+    {"name": "Pain baguette", "carbsG": 55, "kcal": 270, "proteinG": 9, "fatG": 1, "fiberG": 3, "gi": 85, "portionG": 50, "household": "1/4 de baguette", "advice": "limiter"},
+    {"name": "Dattes (Deglet Nour)", "carbsG": 75, "kcal": 282, "proteinG": 2.5, "fatG": 0.4, "fiberG": 8, "gi": 50, "portionG": 25, "household": "2-3 dattes", "advice": "limiter"}
+  ]
+}

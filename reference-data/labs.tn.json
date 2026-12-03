@@ -1,0 +1,6 @@
+{
+  "_comment": "Laboratoires réels pour remplacer les créneaux simulés.",
+  "labs": [
+    {"name": "", "address": "", "city": "", "phone": "", "openDays": [1,2,3,4,5,6], "opensAt": "07:30", "closesAt": "12:30", "slotMinutes": 15, "capacity": 2, "tests": []}
+  ]
+}

@@ -1,850 +1,129 @@
-import {LogOut, RefreshCw, User} from 'lucide-react';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {Activity, Bell, FlaskConical, LogOut, MessageSquare, Salad, Settings, Sparkles, Stethoscope, Users} from 'lucide-react';
+import {useCallback, useEffect, useState, type ReactNode} from 'react';
 import {AdminWorkspace} from './components/AdminWorkspace';
-import {Anatomy3DViewer} from './components/Anatomy3DViewer';
 import {AuthModal} from './components/AuthModal';
-import {DoctorWorkspace} from './components/DoctorWorkspace';
-import {PatientWorkspace} from './components/PatientWorkspace';
-import {api, getStoredToken, setStoredToken} from './lib/api';
-import type {
-  AuthUser,
-  ConsultationSheet,
-  DoctorRecord,
-  HistoryEvent,
-  MedicalCategoryId,
-  MedicalDossier,
-} from './types/medical';
+import {DoctorWorkspace, type DoctorTab} from './components/DoctorWorkspace';
+import {LabWorkspace, type LabTab} from './components/LabWorkspace';
+import {PatientWorkspace, type PatientTab} from './components/PatientWorkspace';
+import {Btn} from './components/ui';
+import {api, getStoredToken, setStoredToken, subscribeNotifications} from './lib/api';
+import {fmtDateTime} from './lib/format';
+import type {AuthUser, Notification} from './types/diablink';
 
-type AppTab =
-  | 'atlas3d'
-  | 'patient_dossiers'
-  | 'patient_history'
-  | 'patient_consultations'
-  | 'doctor_dossiers'
-  | 'doctor_consultations'
-  | 'admin';
-
-interface ServerCapabilities {
-  persistent: boolean;
-  realtime: boolean;
-}
-
-interface RoleCacheSnapshot {
-  patientDossiers?: MedicalDossier[];
-  patientConsultations?: ConsultationSheet[];
-  patientHistory?: HistoryEvent[];
-  doctorDossiers?: MedicalDossier[];
-  doctorConsultations?: ConsultationSheet[];
-  adminDoctors?: DoctorRecord[];
-}
-
-function readRoleCache(userId: string): RoleCacheSnapshot {
-  try {
-    const raw = localStorage.getItem(`rayen_med_cache_${userId}`);
-    if (!raw) return {};
-    return JSON.parse(raw) as RoleCacheSnapshot;
-  } catch {
-    return {};
-  }
-}
-
-function writeRoleCache(userId: string, patch: RoleCacheSnapshot) {
-  try {
-    const prev = readRoleCache(userId);
-    localStorage.setItem(
-      `rayen_med_cache_${userId}`,
-      JSON.stringify({...prev, ...patch}),
-    );
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function mergeDossiersMonotonic(
-  current: MedicalDossier[],
-  incoming: MedicalDossier[],
-): MedicalDossier[] {
-  const map = new Map<string, MedicalDossier>();
-  for (const d of current) {
-    map.set(d.id, d);
-  }
-  for (const inc of incoming) {
-    const prev = map.get(inc.id);
-    if (!prev) {
-      map.set(inc.id, inc);
-      continue;
-    }
-    const respMap = new Map(prev.responses.map((r) => [r.id, r]));
-    for (const r of inc.responses) {
-      respMap.set(r.id, r);
-    }
-    const mergedResponses = Array.from(respMap.values()).sort(
-      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-    );
-    const incNewer =
-      new Date(inc.updatedAt).getTime() >= new Date(prev.updatedAt).getTime();
-    map.set(inc.id, {
-      ...(incNewer ? inc : prev),
-      responses: mergedResponses,
-      status: incNewer ? inc.status : prev.status,
-      updatedAt: incNewer ? inc.updatedAt : prev.updatedAt,
-    });
-  }
-  return Array.from(map.values()).sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
-}
-
-function mergeByIdDesc<T extends {id: string; createdAt: string}>(
-  current: T[],
-  incoming: T[],
-): T[] {
-  const map = new Map<string, T>();
-  for (const item of current) map.set(item.id, item);
-  for (const item of incoming) map.set(item.id, item);
-  return Array.from(map.values()).sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
-}
-
-function mergeHistoryDesc(
-  current: HistoryEvent[],
-  incoming: HistoryEvent[],
-): HistoryEvent[] {
-  const map = new Map<string, HistoryEvent>();
-  for (const item of current) map.set(item.id, item);
-  for (const item of incoming) map.set(item.id, item);
-  return Array.from(map.values()).sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-  );
-}
+type Nav<T extends string> = Array<{id: T; label: string; icon: ReactNode}>;
+const ic = 'w-4 h-4';
+const PATIENT_NAV: Nav<PatientTab> = [
+  {id: 'suivi', label: 'Suivi', icon: <Activity className={ic} />},
+  {id: 'repas', label: 'Repas', icon: <Salad className={ic} />},
+  {id: 'resume', label: 'Résumé IA', icon: <Sparkles className={ic} />},
+  {id: 'analyses', label: 'Analyses', icon: <FlaskConical className={ic} />},
+  {id: 'medecin', label: 'Mon médecin', icon: <Stethoscope className={ic} />},
+  {id: 'messages', label: 'Messages', icon: <MessageSquare className={ic} />},
+];
+const DOCTOR_NAV: Nav<DoctorTab> = [
+  {id: 'patients', label: 'Patients', icon: <Users className={ic} />},
+  {id: 'demandes', label: 'Analyses', icon: <FlaskConical className={ic} />},
+  {id: 'messages', label: 'Messages', icon: <MessageSquare className={ic} />},
+];
+const LAB_NAV: Nav<LabTab> = [
+  {id: 'demandes', label: 'Demandes', icon: <FlaskConical className={ic} />},
+  {id: 'horaires', label: 'Horaires', icon: <Settings className={ic} />},
+];
 
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
-  const [activeTab, setActiveTab] = useState<AppTab>('atlas3d');
-  const [serverCaps, setServerCaps] = useState<ServerCapabilities>({
-    persistent: true,
-    realtime: false,
-  });
-  const [capsReady, setCapsReady] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [booting, setBooting] = useState(!!getStoredToken());
+  const [authOpen, setAuthOpen] = useState<null | 'login' | 'register'>(null);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [tab, setTab] = useState<string>('');
+  const [notifs, setNotifs] = useState<Notification[]>([]);
+  const [lastEvent, setLastEvent] = useState<Notification | null>(null);
+  const [bellOpen, setBellOpen] = useState(false);
 
-  // 3D Viewer & Dossier prefill state
-  const [selectedCategory, setSelectedCategory] =
-    useState<MedicalCategoryId>('Cardiologie');
-  const [preselectedZone, setPreselectedZone] = useState('');
-  const [composerOpen, setComposerOpen] = useState(false);
-
-  // Patient Data
-  const [patientDossiers, setPatientDossiers] = useState<MedicalDossier[]>([]);
-  const [patientConsultations, setPatientConsultations] = useState<
-    ConsultationSheet[]
-  >([]);
-  const [patientHistory, setPatientHistory] = useState<HistoryEvent[]>([]);
-
-  // Doctor Data
-  const [doctorDossiers, setDoctorDossiers] = useState<MedicalDossier[]>([]);
-  const [doctorConsultations, setDoctorConsultations] = useState<
-    ConsultationSheet[]
-  >([]);
-
-  // Super Admin Data
-  const [adminDoctors, setAdminDoctors] = useState<DoctorRecord[]>([]);
-  const [adminOverview, setAdminOverview] = useState({
-    totalDoctors: 0,
-    activeDoctors: 0,
-    totalPatients: 0,
-    totalDossiers: 0,
-    totalConsultations: 0,
-  });
-
-  // Stability guards: prevent stale async overwrites & redundant React re-renders
-  const lastDigestRef = useRef<Record<string, string>>({});
-  const mutationEpochRef = useRef(0);
-  const deletedDoctorIdsRef = useRef<Set<string>>(new Set());
-  const capsRef = useRef<ServerCapabilities>({persistent: true, realtime: false});
-  const inFlightRef = useRef<Promise<void> | null>(null);
-
-  const setIfChanged = useCallback(
-    <T,>(key: string, value: T, setter: (v: T) => void) => {
-      const digest = JSON.stringify(value);
-      if (lastDigestRef.current[key] === digest) {
-        return;
-      }
-      lastDigestRef.current[key] = digest;
-      setter(value);
-    },
-    [],
-  );
-
-  const loadRoleData = useCallback(
-    async (currentUser: AuthUser, forcePersistentMode?: boolean) => {
-      if (inFlightRef.current) {
-        return inFlightRef.current;
-      }
-
-      const startEpoch = mutationEpochRef.current;
-      const persistent =
-        forcePersistentMode !== undefined
-          ? forcePersistentMode
-          : capsRef.current.persistent;
-
-      const task = (async () => {
-        try {
-          if (currentUser.role === 'patient') {
-            const [dosRes, conRes, histRes] = await Promise.all([
-              api.getMyDossiers(),
-              api.getMyConsultations(),
-              api.getMyHistory(),
-            ]);
-            if (mutationEpochRef.current !== startEpoch) return;
-
-            if (!persistent) {
-              const cached = readRoleCache(currentUser.id);
-              const nextDossiers = mergeDossiersMonotonic(
-                cached.patientDossiers || [],
-                dosRes.dossiers,
-              );
-              const nextConsultations = mergeByIdDesc(
-                cached.patientConsultations || [],
-                conRes.consultations,
-              );
-              const nextHistory = mergeHistoryDesc(
-                cached.patientHistory || [],
-                histRes.history,
-              );
-              writeRoleCache(currentUser.id, {
-                patientDossiers: nextDossiers,
-                patientConsultations: nextConsultations,
-                patientHistory: nextHistory,
-              });
-              setIfChanged('patientDossiers', nextDossiers, setPatientDossiers);
-              setIfChanged(
-                'patientConsultations',
-                nextConsultations,
-                setPatientConsultations,
-              );
-              setIfChanged('patientHistory', nextHistory, setPatientHistory);
-            } else {
-              setIfChanged('patientDossiers', dosRes.dossiers, setPatientDossiers);
-              setIfChanged(
-                'patientConsultations',
-                conRes.consultations,
-                setPatientConsultations,
-              );
-              setIfChanged('patientHistory', histRes.history, setPatientHistory);
-            }
-          } else if (currentUser.role === 'doctor') {
-            const [dosRes, conRes] = await Promise.all([
-              api.getDoctorDossiers(),
-              api.getDoctorConsultations(),
-            ]);
-            if (mutationEpochRef.current !== startEpoch) return;
-
-            if (!persistent) {
-              const cached = readRoleCache(currentUser.id);
-              const nextDossiers = mergeDossiersMonotonic(
-                cached.doctorDossiers || [],
-                dosRes.dossiers,
-              );
-              const nextConsultations = mergeByIdDesc(
-                cached.doctorConsultations || [],
-                conRes.consultations,
-              );
-              writeRoleCache(currentUser.id, {
-                doctorDossiers: nextDossiers,
-                doctorConsultations: nextConsultations,
-              });
-              setIfChanged('doctorDossiers', nextDossiers, setDoctorDossiers);
-              setIfChanged(
-                'doctorConsultations',
-                nextConsultations,
-                setDoctorConsultations,
-              );
-            } else {
-              setIfChanged('doctorDossiers', dosRes.dossiers, setDoctorDossiers);
-              setIfChanged(
-                'doctorConsultations',
-                conRes.consultations,
-                setDoctorConsultations,
-              );
-            }
-          } else if (currentUser.role === 'admin') {
-            const [docRes, ovRes] = await Promise.all([
-              api.getAdminDoctors(),
-              api.getAdminOverview(),
-            ]);
-            if (mutationEpochRef.current !== startEpoch) return;
-
-            if (!persistent) {
-              const cached = readRoleCache(currentUser.id);
-              const docMap = new Map<string, DoctorRecord>();
-              for (const d of cached.adminDoctors || []) {
-                if (!deletedDoctorIdsRef.current.has(d.id)) {
-                  docMap.set(d.id, d);
-                }
-              }
-              for (const d of docRes.doctors) {
-                if (!deletedDoctorIdsRef.current.has(d.id)) {
-                  docMap.set(d.id, d);
-                }
-              }
-              const nextDoctors = Array.from(docMap.values());
-              writeRoleCache(currentUser.id, {adminDoctors: nextDoctors});
-              setIfChanged('adminDoctors', nextDoctors, setAdminDoctors);
-              setIfChanged(
-                'adminOverview',
-                {
-                  totalDoctors: Math.max(ovRes.totalDoctors, nextDoctors.length),
-                  activeDoctors: Math.max(
-                    ovRes.activeDoctors,
-                    nextDoctors.filter((d) => d.status === 'active').length,
-                  ),
-                  totalPatients: ovRes.totalPatients,
-                  totalDossiers: ovRes.totalDossiers,
-                  totalConsultations: ovRes.totalConsultations,
-                },
-                setAdminOverview,
-              );
-            } else {
-              setIfChanged('adminDoctors', docRes.doctors, setAdminDoctors);
-              setIfChanged('adminOverview', ovRes, setAdminOverview);
-            }
-          }
-        } catch {
-          // Ignore transient refresh errors without wiping displayed state
-        } finally {
-          inFlightRef.current = null;
-        }
-      })();
-
-      inFlightRef.current = task;
-      return task;
-    },
-    [setIfChanged],
-  );
-
-  // Discover server capabilities & restore active session once
   useEffect(() => {
-    let active = true;
-    (async () => {
-      let caps: ServerCapabilities = {persistent: true, realtime: false};
-      try {
-        const health = await api.health();
-        caps = {
-          persistent: Boolean(health.persistent),
-          realtime: Boolean(health.realtime),
-        };
-      } catch {
-        caps = {persistent: true, realtime: false};
-      }
-      if (!active) return;
-      capsRef.current = caps;
-      setServerCaps(caps);
-      setCapsReady(true);
+    api.health().then((h) => setAiEnabled(h.ai)).catch(() => {});
+    if (!getStoredToken()) return;
+    api.me().then((r) => setUser(r.user)).catch(() => setStoredToken(null)).finally(() => setBooting(false));
+  }, []);
 
-      const token = getStoredToken();
-      if (!token) return;
-      try {
-        const res = await api.me();
-        if (!active) return;
-        setUser(res.user);
-        await loadRoleData(res.user, caps.persistent);
-      } catch {
-        if (!active) return;
-        setStoredToken(null);
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [loadRoleData]);
-
-  // Capability-aware synchronization:
-  // - Single Node server (realtime=true): SSE push only + debounced window focus (NO 3.5s polling loop!)
-  // - Persistent serverless with KV (realtime=false, persistent=true): gentle 8s visible poll + focus
-  // - Ephemeral serverless without KV (persistent=false): NO background polling (eliminates cold-lambda flicker!)
   useEffect(() => {
-    if (!user || !capsReady) return;
-    const token = getStoredToken();
-    let eventSource: EventSource | null = null;
-    let intervalId: number | null = null;
-    let focusTimer: number | null = null;
+    if (!user) return;
+    setTab(user.role === 'patient' ? 'suivi' : user.role === 'doctor' ? 'patients' : user.role === 'lab' ? 'demandes' : 'admin');
+    api.notifications().then((r) => setNotifs(r.notifications)).catch(() => {});
+    return subscribeNotifications((n) => {
+      setNotifs((x) => [n, ...x]);
+      setLastEvent(n);
+    });
+  }, [user?.id]);
 
-    if (serverCaps.realtime && token && typeof EventSource !== 'undefined') {
-      eventSource = new EventSource(
-        `/api/events?token=${encodeURIComponent(token)}`,
-      );
-      eventSource.addEventListener('sync', () => {
-        void loadRoleData(user);
-      });
-    } else if (serverCaps.persistent) {
-      intervalId = window.setInterval(() => {
-        if (document.visibilityState === 'visible') {
-          void loadRoleData(user);
-        }
-      }, 8000);
-    }
+  const logout = useCallback(() => { setStoredToken(null); setUser(null); setNotifs([]); }, []);
+  const unread = notifs.filter((n) => !n.read).length;
 
-    const onFocus = () => {
-      if (!serverCaps.persistent) return;
-      if (focusTimer) window.clearTimeout(focusTimer);
-      focusTimer = window.setTimeout(() => {
-        void loadRoleData(user);
-      }, 400);
-    };
-    window.addEventListener('focus', onFocus);
+  if (booting) return <div className="min-h-screen grid place-items-center text-slate-500">Chargement…</div>;
 
-    return () => {
-      if (eventSource) eventSource.close();
-      if (intervalId !== null) window.clearInterval(intervalId);
-      if (focusTimer !== null) window.clearTimeout(focusTimer);
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [user, capsReady, serverCaps, loadRoleData]);
+  if (!user)
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-teal-50 to-white">
+        <header className="max-w-5xl mx-auto flex items-center justify-between px-5 py-5">
+          <Logo />
+          <div className="flex gap-2"><Btn variant="ghost" onClick={() => setAuthOpen('login')}>Connexion</Btn><Btn onClick={() => setAuthOpen('register')}>Créer un compte</Btn></div>
+        </header>
+        <main className="max-w-5xl mx-auto px-5 pt-16 pb-24 text-center">
+          <h1 className="font-display text-4xl md:text-5xl font-extrabold text-slate-900 leading-tight">Le suivi du diabète,<br />enfin au même endroit.</h1>
+          <p className="mt-5 text-lg text-slate-600 max-w-2xl mx-auto">Mesures, repas, échanges avec votre médecin et analyses de laboratoire : une seule plateforme reliant patient, médecin et laboratoire.</p>
+          <div className="mt-8"><Btn className="px-6 py-3 text-base" onClick={() => setAuthOpen('register')}>Commencer</Btn></div>
+          <div className="mt-16 grid md:grid-cols-3 gap-5 text-left">
+            {[['Patient', 'Saisissez vos glycémies et repas (photo analysée par IA), visualisez vos tendances, réservez vos analyses.'],
+              ['Médecin', 'Consultez les données partagées avec accord, lisez un résumé synthétique, prescrivez une analyse.'],
+              ['Laboratoire', 'Recevez les demandes, proposez des créneaux réels, confirmez et publiez les résultats.']].map(([t, d]) => (
+              <div key={t} className="bg-white rounded-2xl border border-slate-200 p-5"><h3 className="font-display font-bold">{t}</h3><p className="text-sm text-slate-600 mt-1">{d}</p></div>))}
+          </div>
+          <p className="mt-10 text-xs text-slate-500 max-w-xl mx-auto">L'IA fournit des observations descriptives : elle ne pose aucun diagnostic et ne recommande ni ne modifie aucun traitement. Prototype — données fictives.</p>
+        </main>
+        <AuthModal open={authOpen !== null} initialTab={authOpen ?? 'login'} onClose={() => setAuthOpen(null)} onSuccess={setUser} key={authOpen ?? 'x'} />
+      </div>
+    );
 
-  const handleManualRefresh = async () => {
-    if (!user || isRefreshing) return;
-    setIsRefreshing(true);
-    try {
-      await loadRoleData(user);
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
-
-  // Immediate confirmed mutation handlers so submitted data never disappears
-  const handlePatientDossierCreated = useCallback(
-    (newDossier: MedicalDossier) => {
-      if (!user) return;
-      mutationEpochRef.current += 1;
-      const newEvt: HistoryEvent = {
-        id: `evt-dossier-${newDossier.id}`,
-        type: 'dossier',
-        date: newDossier.createdAt,
-        category: newDossier.category,
-        title: `Dossier soumis (${newDossier.referenceCode})`,
-        summary:
-          newDossier.symptoms ||
-          newDossier.healthDetails ||
-          (newDossier.mriImages.length > 0
-            ? `${newDossier.mriImages.length} image(s) IRM/Radio transmise(s)`
-            : newDossier.videoUrl
-              ? 'Vidéo explicative transmise'
-              : 'Documents médicaux transmis'),
-        dossier: newDossier,
-      };
-      setPatientDossiers((prev) => {
-        const next = mergeDossiersMonotonic(prev, [newDossier]);
-        lastDigestRef.current.patientDossiers = JSON.stringify(next);
-        if (!capsRef.current.persistent) {
-          writeRoleCache(user.id, {patientDossiers: next});
-        }
-        return next;
-      });
-      setPatientHistory((prev) => {
-        const next = mergeHistoryDesc(prev, [newEvt]);
-        lastDigestRef.current.patientHistory = JSON.stringify(next);
-        if (!capsRef.current.persistent) {
-          writeRoleCache(user.id, {patientHistory: next});
-        }
-        return next;
-      });
-    },
-    [user],
-  );
-
-  const handleDoctorDossierUpdated = useCallback(
-    (updatedDossier: MedicalDossier) => {
-      if (!user) return;
-      mutationEpochRef.current += 1;
-      setDoctorDossiers((prev) => {
-        const next = mergeDossiersMonotonic(prev, [updatedDossier]);
-        lastDigestRef.current.doctorDossiers = JSON.stringify(next);
-        if (!capsRef.current.persistent) {
-          writeRoleCache(user.id, {doctorDossiers: next});
-        }
-        return next;
-      });
-    },
-    [user],
-  );
-
-  const handleDoctorConsultationCreated = useCallback(
-    (sheet: ConsultationSheet) => {
-      if (!user) return;
-      mutationEpochRef.current += 1;
-      setDoctorConsultations((prev) => {
-        const next = mergeByIdDesc(prev, [sheet]);
-        lastDigestRef.current.doctorConsultations = JSON.stringify(next);
-        if (!capsRef.current.persistent) {
-          writeRoleCache(user.id, {doctorConsultations: next});
-        }
-        return next;
-      });
-      if (sheet.dossierId) {
-        setDoctorDossiers((prev) => {
-          const next = prev.map((d) =>
-            d.id === sheet.dossierId
-              ? {
-                  ...d,
-                  status: 'consultation_requise' as const,
-                  updatedAt: sheet.createdAt,
-                }
-              : d,
-          );
-          lastDigestRef.current.doctorDossiers = JSON.stringify(next);
-          if (!capsRef.current.persistent) {
-            writeRoleCache(user.id, {doctorDossiers: next});
-          }
-          return next;
-        });
-      }
-    },
-    [user],
-  );
-
-  const handleAdminDoctorCreated = useCallback(
-    (doctor: DoctorRecord) => {
-      if (!user) return;
-      mutationEpochRef.current += 1;
-      deletedDoctorIdsRef.current.delete(doctor.id);
-      setAdminDoctors((prev) => {
-        const next = [...prev.filter((d) => d.id !== doctor.id), doctor];
-        lastDigestRef.current.adminDoctors = JSON.stringify(next);
-        if (!capsRef.current.persistent) {
-          writeRoleCache(user.id, {adminDoctors: next});
-        }
-        return next;
-      });
-    },
-    [user],
-  );
-
-  const handleAdminDoctorUpdated = useCallback(
-    (doctor: DoctorRecord) => {
-      if (!user) return;
-      mutationEpochRef.current += 1;
-      setAdminDoctors((prev) => {
-        const next = prev.map((d) => (d.id === doctor.id ? doctor : d));
-        lastDigestRef.current.adminDoctors = JSON.stringify(next);
-        if (!capsRef.current.persistent) {
-          writeRoleCache(user.id, {adminDoctors: next});
-        }
-        return next;
-      });
-    },
-    [user],
-  );
-
-  const handleAdminDoctorDeleted = useCallback(
-    (doctorId: string) => {
-      if (!user) return;
-      mutationEpochRef.current += 1;
-      deletedDoctorIdsRef.current.add(doctorId);
-      setAdminDoctors((prev) => {
-        const next = prev.filter((d) => d.id !== doctorId);
-        lastDigestRef.current.adminDoctors = JSON.stringify(next);
-        if (!capsRef.current.persistent) {
-          writeRoleCache(user.id, {adminDoctors: next});
-        }
-        return next;
-      });
-    },
-    [user],
-  );
-
-  const handleAuthSuccess = (loggedInUser: AuthUser) => {
-    lastDigestRef.current = {};
-    deletedDoctorIdsRef.current.clear();
-    setUser(loggedInUser);
-    void loadRoleData(loggedInUser);
-    if (loggedInUser.role === 'admin') {
-      setActiveTab('admin');
-    } else if (loggedInUser.role === 'doctor') {
-      setActiveTab('doctor_dossiers');
-    } else {
-      setActiveTab('patient_dossiers');
-    }
-  };
-
-  const handleLogout = async () => {
-    await api.logout().catch(() => {});
-    setStoredToken(null);
-    lastDigestRef.current = {};
-    deletedDoctorIdsRef.current.clear();
-    setUser(null);
-    setPatientDossiers([]);
-    setPatientConsultations([]);
-    setPatientHistory([]);
-    setDoctorDossiers([]);
-    setDoctorConsultations([]);
-    setAdminDoctors([]);
-    setActiveTab('atlas3d');
-  };
-
-  const handleSelectZoneForDossier = (
-    category: MedicalCategoryId,
-    zoneName: string,
-  ) => {
-    setSelectedCategory(category);
-    setPreselectedZone(zoneName);
-    if (!user) {
-      setAuthTab('register');
-      setAuthModalOpen(true);
-      return;
-    }
-    if (user.role === 'patient') {
-      setActiveTab('patient_dossiers');
-      setComposerOpen(true);
-    }
-  };
-
+  const nav = user.role === 'patient' ? PATIENT_NAV : user.role === 'doctor' ? DOCTOR_NAV : user.role === 'lab' ? LAB_NAV : [];
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F7FB]">
-      {/* Top Bar matching reference screenshots + Dr.Med Rayen Bouazizi branding */}
+    <div className="min-h-screen">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => setActiveTab('atlas3d')}
-            className="flex items-center gap-3 cursor-pointer shrink-0"
-          >
-            <div className="px-2.5 py-1 bg-[#0B57D0] text-white font-display font-bold text-sm rounded-lg tracking-tight">
-              DR
-            </div>
-            <span className="font-display font-bold text-base sm:text-lg text-slate-900 whitespace-nowrap">
-              Dr.Med Rayen Bouazizi
-            </span>
-          </button>
-
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {!user ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthTab('login');
-                  setAuthModalOpen(true);
-                }}
-                className="px-4 py-2 bg-[#0B57D0] hover:bg-[#0842A0] text-white text-sm font-semibold rounded-xl transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
-              >
-                <User className="w-4 h-4" />
-                Connexion
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleManualRefresh}
-                  title="Actualiser les dossiers"
-                  className="p-2 text-slate-500 hover:text-[#0B57D0] hover:bg-blue-50 rounded-xl border border-slate-200 transition-colors cursor-pointer"
-                >
-                  <RefreshCw
-                    className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#0B57D0]' : ''}`}
-                  />
-                </button>
-
-                <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-full">
-                  <span className="w-6 h-6 rounded-full bg-[#0B57D0] text-white text-xs font-bold flex items-center justify-center shrink-0">
-                    {user.name.charAt(0).toUpperCase()}
-                  </span>
-                  <span className="text-xs font-bold text-slate-800 max-w-[160px] truncate">
-                    {user.name}
-                  </span>
-                  {user.role === 'doctor' && user.category && (
-                    <span className="hidden sm:inline text-[11px] font-semibold text-[#0B57D0]">
-                      · {user.category}
-                    </span>
-                  )}
-                  {user.role === 'admin' && (
-                    <span className="hidden sm:inline text-[11px] font-semibold text-red-600">
-                      · Super Admin
-                    </span>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  title="Déconnexion"
-                  className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-xl border border-slate-200 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center gap-4">
+          <Logo />
+          <nav className="flex gap-1 overflow-x-auto">
+            {(nav as Nav<string>).map((n) => (
+              <button key={n.id} onClick={() => setTab(n.id)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap cursor-pointer ${tab === n.id ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-slate-100'}`}>{n.icon}{n.label}</button>))}
+          </nav>
+          <div className="ml-auto flex items-center gap-3 relative">
+            <button aria-label="Notifications" className="relative p-2 rounded-lg hover:bg-slate-100 cursor-pointer" onClick={() => { setBellOpen((o) => !o); if (unread) api.markNotificationsRead().then(() => setNotifs((x) => x.map((n) => ({...n, read: true})))); }}>
+              <Bell className="w-5 h-5" />{unread > 0 && <span className="absolute -top-0.5 -right-0.5 bg-red-600 text-white text-[10px] rounded-full w-4 h-4 grid place-items-center">{unread}</span>}
+            </button>
+            {bellOpen && (
+              <div className="absolute right-0 top-11 w-80 max-h-96 overflow-auto bg-white border border-slate-200 rounded-xl shadow-lg z-40">
+                {notifs.length === 0 ? <p className="p-4 text-sm text-slate-500">Aucune notification.</p> : notifs.slice(0, 20).map((n) => (
+                  <div key={n.id} className="px-4 py-2 border-b border-slate-100 text-sm"><b>{n.title}</b><div className="text-slate-600">{n.body}</div><div className="text-[10px] text-slate-400">{fmtDateTime(n.createdAt)}</div></div>))}
               </div>
             )}
-          </div>
-        </div>
-
-        {/* Sub-navigation Tabs Strip matching Screenshots 2 & 3 */}
-        <div className="bg-white border-t border-slate-100">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto py-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('atlas3d')}
-              className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                activeTab === 'atlas3d'
-                  ? 'bg-slate-100 text-[#0B57D0]'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
-            >
-              Modèles 3D
-            </button>
-
-            {user?.role === 'patient' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('patient_dossiers')}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'patient_dossiers'
-                      ? 'bg-slate-100 text-[#0B57D0]'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  Mes Dossiers
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('patient_history')}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'patient_history'
-                      ? 'bg-slate-100 text-[#0B57D0]'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  Historique Médical
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('patient_consultations')}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'patient_consultations'
-                      ? 'bg-slate-100 text-[#0B57D0]'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  Fiches Consultation
-                </button>
-              </>
-            )}
-
-            {user?.role === 'doctor' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('doctor_dossiers')}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'doctor_dossiers'
-                      ? 'bg-slate-100 text-[#0B57D0]'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  Dossiers Catégorie
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('doctor_consultations')}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'doctor_consultations'
-                      ? 'bg-slate-100 text-[#0B57D0]'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  Consultations Réelles
-                </button>
-              </>
-            )}
-
-            {user?.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('admin')}
-                className={`px-3.5 py-1.5 rounded-lg text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  activeTab === 'admin'
-                    ? 'bg-red-50 text-red-600'
-                    : 'text-red-600 hover:bg-red-50'
-                }`}
-              >
-                Admin
-              </button>
-            )}
+            <span className="hidden sm:block text-sm text-slate-600">{user.name}</span>
+            <button aria-label="Déconnexion" onClick={logout} className="p-2 rounded-lg hover:bg-slate-100 cursor-pointer"><LogOut className="w-5 h-5" /></button>
           </div>
         </div>
       </header>
-
-      {/* Main Content Container */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
-        {activeTab === 'atlas3d' && (
-          <Anatomy3DViewer
-            selectedCategory={selectedCategory}
-            onSelectCategory={(cat) => setSelectedCategory(cat)}
-            onSelectZoneForDossier={handleSelectZoneForDossier}
-          />
-        )}
-
-        {user?.role === 'patient' &&
-          (activeTab === 'patient_dossiers' ||
-            activeTab === 'patient_history' ||
-            activeTab === 'patient_consultations') && (
-            <PatientWorkspace
-              activeSection={
-                activeTab === 'patient_dossiers'
-                  ? 'dossiers'
-                  : activeTab === 'patient_history'
-                    ? 'history'
-                    : 'consultations'
-              }
-              dossiers={patientDossiers}
-              consultations={patientConsultations}
-              history={patientHistory}
-              composerOpen={composerOpen}
-              preselectedCategory={selectedCategory}
-              preselectedZone={preselectedZone}
-              onOpenComposer={() => setComposerOpen(true)}
-              onCloseComposer={() => setComposerOpen(false)}
-              onDossierCreated={handlePatientDossierCreated}
-              onRefresh={() => loadRoleData(user)}
-            />
-          )}
-
-        {user?.role === 'doctor' &&
-          (activeTab === 'doctor_dossiers' ||
-            activeTab === 'doctor_consultations') && (
-            <DoctorWorkspace
-              user={user}
-              activeSection={
-                activeTab === 'doctor_dossiers' ? 'dossiers' : 'consultations'
-              }
-              dossiers={doctorDossiers}
-              consultations={doctorConsultations}
-              onDossierUpdated={handleDoctorDossierUpdated}
-              onConsultationCreated={handleDoctorConsultationCreated}
-              onRefresh={() => loadRoleData(user)}
-            />
-          )}
-
-        {user?.role === 'admin' && activeTab === 'admin' && (
-          <AdminWorkspace
-            doctors={adminDoctors}
-            overview={adminOverview}
-            onDoctorCreated={handleAdminDoctorCreated}
-            onDoctorUpdated={handleAdminDoctorUpdated}
-            onDoctorDeleted={handleAdminDoctorDeleted}
-            onRefresh={() => loadRoleData(user)}
-          />
-        )}
+      <main className="max-w-6xl mx-auto px-4 py-6">
+        {user.role === 'patient' && <PatientWorkspace user={user} tab={tab as PatientTab} lastEvent={lastEvent} aiEnabled={aiEnabled} onUserChange={setUser} />}
+        {user.role === 'doctor' && <DoctorWorkspace user={user} tab={tab as DoctorTab} lastEvent={lastEvent} aiEnabled={aiEnabled} />}
+        {user.role === 'lab' && <LabWorkspace user={user} tab={tab as LabTab} lastEvent={lastEvent} />}
+        {user.role === 'admin' && <AdminWorkspace user={user} />}
       </main>
+    </div>
+  );
+}
 
-      <AuthModal
-        open={authModalOpen}
-        initialTab={authTab}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={handleAuthSuccess}
-      />
+function Logo() {
+  return (
+    <div className="flex items-center gap-2 shrink-0">
+      <div className="w-8 h-8 rounded-lg bg-teal-600 text-white grid place-items-center font-display font-bold text-sm">DL</div>
+      <span className="font-display font-bold text-slate-900">DiabLink <span className="text-teal-600">AI</span></span>
     </div>
   );
 }

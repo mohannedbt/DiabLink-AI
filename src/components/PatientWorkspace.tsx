@@ -1,717 +1,339 @@
+import {Camera, Plus, Sparkles, Trash2} from 'lucide-react';
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {api, uploadFile} from '../lib/api';
+import {fmtDateTime, glucoseTone, toLocalInput} from '../lib/format';
 import {
-  Camera,
-  Clock,
-  FileText,
-  FolderPlus,
-  History,
-  Image as ImageIcon,
-  MessageSquare,
-  Plus,
-  Stethoscope,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
-import {useEffect, useState, type FormEvent} from 'react';
-import {api, uploadMediaFile} from '../lib/api';
-import {
-  MEDICAL_CATEGORIES,
-  type ConsultationSheet,
-  type DossierStatus,
-  type HistoryEvent,
-  type MediaAttachment,
-  type MedicalCategoryId,
-  type MedicalDossier,
-} from '../types/medical';
-import {ConsultationSheetCard} from './ConsultationSheetCard';
-import {ImageLightboxModal} from './ImageLightboxModal';
-import {MediaRecorderWidget} from './MediaRecorderWidget';
-import {MedicalCameraScanner} from './MedicalCameraScanner';
+  GLUCOSE_CONTEXT_LABEL,
+  MEAL_TYPE_LABEL,
+  type AuthUser,
+  type CareLink,
+  type DirectoryEntry,
+  type GlucoseContext,
+  type GlucoseReading,
+  type GlucoseStats,
+  type Meal,
+  type MealAnalysisDraft,
+  type MealType,
+  type Notification,
+} from '../types/diablink';
+import {AiSummaryPanel} from './AiSummaryPanel';
+import {GlucoseChart} from './GlucoseChart';
+import {MealGuidelines} from './MealGuidelines';
+import {LabRequestsPatient} from './LabRequestsPatient';
+import {Messaging} from './Messaging';
+import {Badge, Btn, Card, Empty, ErrorLine, Field, Stat, inputCls} from './ui';
 
-interface PatientWorkspaceProps {
-  activeSection: 'dossiers' | 'history' | 'consultations';
-  dossiers: MedicalDossier[];
-  consultations: ConsultationSheet[];
-  history: HistoryEvent[];
-  composerOpen: boolean;
-  preselectedCategory: MedicalCategoryId;
-  preselectedZone: string;
-  onOpenComposer: () => void;
-  onCloseComposer: () => void;
-  onDossierCreated: (dossier: MedicalDossier) => void;
-  onRefresh: () => Promise<void>;
+export type PatientTab = 'suivi' | 'repas' | 'resume' | 'medecin' | 'analyses' | 'messages';
+const SYMPTOMS = ['soif', 'fatigue', 'sueurs', 'vertiges', 'vision floue', 'faim intense'];
+
+export function PatientWorkspace({user, tab, lastEvent, aiEnabled, onUserChange}: {user: AuthUser; tab: PatientTab; lastEvent: Notification | null; aiEnabled: boolean; onUserChange: (u: AuthUser) => void}) {
+  if (tab === 'suivi') return <Tracking user={user} onUserChange={onUserChange} />;
+  if (tab === 'repas') return <Meals user={user} aiEnabled={aiEnabled} />;
+  if (tab === 'resume') return <AiSummaryPanel patientId={user.id} mode="patient" aiEnabled={aiEnabled} />;
+  if (tab === 'medecin') return <MyDoctors lastEvent={lastEvent} />;
+  if (tab === 'analyses') return <LabRequestsPatient lastEvent={lastEvent} />;
+  return <Messaging meId={user.id} lastEvent={lastEvent} />;
 }
 
-const STATUS_LABELS: Record<DossierStatus, {label: string; cls: string}> = {
-  en_attente: {label: 'En attente d’analyse', cls: 'text-amber-700 bg-amber-50 border-amber-200'},
-  en_analyse: {label: 'En cours d’analyse', cls: 'text-blue-700 bg-blue-50 border-blue-200'},
-  traite: {label: 'Diagnostic & traitement reçus', cls: 'text-emerald-700 bg-emerald-50 border-emerald-200'},
-  consultation_requise: {
-    label: 'Consultation réelle programmée',
-    cls: 'text-indigo-700 bg-indigo-50 border-indigo-200',
-  },
-};
+// ---------------------------------------------------------------- Tracking
+function Tracking({user, onUserChange}: {user: AuthUser; onUserChange: (u: AuthUser) => void}) {
+  const [days, setDays] = useState(14);
+  const [readings, setReadings] = useState<GlucoseReading[]>([]);
+  const [stats, setStats] = useState<GlucoseStats | null>(null);
+  const [error, setError] = useState('');
+  const lo = user.profile?.targetMin ?? 70, hi = user.profile?.targetMax ?? 180;
 
-export function PatientWorkspace({
-  activeSection,
-  dossiers,
-  consultations,
-  history,
-  composerOpen,
-  preselectedCategory,
-  preselectedZone,
-  onOpenComposer,
-  onCloseComposer,
-  onDossierCreated,
-  onRefresh,
-}: PatientWorkspaceProps) {
-  const [category, setCategory] = useState<MedicalCategoryId>(preselectedCategory);
-  const [anatomicalZone, setAnatomicalZone] = useState(preselectedZone);
-  const [symptoms, setSymptoms] = useState('');
-  const [healthDetails, setHealthDetails] = useState('');
-  const [mriImages, setMriImages] = useState<MediaAttachment[]>([]);
-  const [documents, setDocuments] = useState<MediaAttachment[]>([]);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [uploadingFiles, setUploadingFiles] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState('');
-  const [lightbox, setLightbox] = useState<{url: string; name: string} | null>(null);
-  const [scannerOpen, setScannerOpen] = useState(false);
-
-  // Sync preselected category/zone cleanly when composer opens from 3D viewer
-  useEffect(() => {
-    if (composerOpen) {
-      setCategory(preselectedCategory);
-      setAnatomicalZone(preselectedZone);
-    }
-  }, [composerOpen, preselectedCategory, preselectedZone]);
-
-  const handleMriUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setUploadingFiles(true);
-    setFormError('');
+  const load = useCallback(async () => {
     try {
-      const uploaded = await Promise.all(
-        Array.from(files).map((file) => uploadMediaFile(file)),
-      );
-      setMriImages((prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Erreur d’envoi d’image.');
-    } finally {
-      setUploadingFiles(false);
-    }
-  };
+      const [r, s] = await Promise.all([api.readings(user.id, days), api.stats(user.id, days)]);
+      setReadings(r.readings);
+      setStats(s.stats);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
+  }, [user.id, days]);
+  useEffect(() => { load(); }, [load]);
 
-  const handleDocUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setUploadingFiles(true);
-    setFormError('');
-    try {
-      const uploaded = await Promise.all(
-        Array.from(files).map((file) => uploadMediaFile(file)),
-      );
-      setDocuments((prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Erreur d’envoi de document.');
-    } finally {
-      setUploadingFiles(false);
-    }
-  };
+  return (
+    <div className="space-y-4">
+      <ReadingForm onSaved={load} />
+      <Card title="Évolution de la glycémie" action={
+        <div className="flex gap-1">{[7, 14, 30, 90].map((d) => (
+          <button key={d} onClick={() => setDays(d)} className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${days === d ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{d} j</button>
+        ))}</div>}>
+        <ErrorLine msg={error} />
+        <GlucoseChart readings={readings} targetMin={lo} targetMax={hi} days={days} />
+        <p className="text-xs text-slate-500 mt-1">Zone verte : cible {lo}–{hi} mg/dL. <TargetEditor user={user} onUserChange={onUserChange} /></p>
+      </Card>
+      {stats && stats.count > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Stat label="Moyenne" value={`${stats.mean}`} hint="mg/dL" />
+          <Stat label="Dans la cible" value={`${stats.timeInRangePct} %`} tone={stats.timeInRangePct! >= 70 ? 'text-emerald-600' : 'text-amber-600'} />
+          <Stat label="Mesures < 70" value={stats.below70Count} tone={stats.below70Count ? 'text-amber-600' : undefined} />
+          <Stat label="GMI estimé" value={`${stats.gmi} %`} hint="indicatif, ≠ HbA1c labo" />
+        </div>
+      )}
+      {stats && stats.flags.length > 0 && (
+        <Card title="À noter">
+          <ul className="list-disc pl-5 text-sm text-slate-700 space-y-1">{stats.flags.map((f) => <li key={f}>{f}</li>)}</ul>
+        </Card>
+      )}
+      <Card title="Dernières mesures">
+        {readings.length === 0 ? <Empty>Aucune mesure. Ajoutez votre première glycémie ci-dessus.</Empty> : (
+          <ul className="divide-y divide-slate-100">
+            {[...readings].reverse().slice(0, 15).map((r) => (
+              <li key={r.id} className="flex items-center gap-3 py-2 text-sm">
+                <span className={`w-16 font-bold ${glucoseTone(r.value, lo, hi)}`}>{r.value}</span>
+                <span className="text-slate-500 w-36">{fmtDateTime(r.measuredAt)}</span>
+                <Badge>{GLUCOSE_CONTEXT_LABEL[r.context]}</Badge>
+                <span className="text-slate-500 truncate flex-1">{[...r.symptoms, r.note].filter(Boolean).join(' · ')}</span>
+                <button aria-label="Supprimer" onClick={async () => { await api.deleteReading(r.id); load(); }} className="text-slate-400 hover:text-red-600 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
 
-  const handleSubmit = async (e: FormEvent) => {
+function TargetEditor({user, onUserChange}: {user: AuthUser; onUserChange: (u: AuthUser) => void}) {
+  const [open, setOpen] = useState(false);
+  const [lo, setLo] = useState(user.profile?.targetMin ?? 70);
+  const [hi, setHi] = useState(user.profile?.targetMax ?? 180);
+  const [err, setErr] = useState('');
+  if (!open) return <button className="underline cursor-pointer" onClick={() => setOpen(true)}>Modifier (avec votre médecin)</button>;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <input type="number" className="w-16 border rounded px-1" value={lo} onChange={(e) => setLo(+e.target.value)} />–
+      <input type="number" className="w-16 border rounded px-1" value={hi} onChange={(e) => setHi(+e.target.value)} />
+      <button className="underline cursor-pointer" onClick={async () => {
+        try { const r = await api.updateMe({targetMin: lo, targetMax: hi}); onUserChange(r.user); setOpen(false); } catch (e) { setErr(e instanceof Error ? e.message : ''); }
+      }}>OK</button>
+      {err && <span className="text-red-600">{err}</span>}
+    </span>
+  );
+}
+
+function ReadingForm({onSaved}: {onSaved: () => void}) {
+  const [value, setValue] = useState('');
+  const [context, setContext] = useState<GlucoseContext>('a_jeun');
+  const [at, setAt] = useState(toLocalInput());
+  const [note, setNote] = useState('');
+  const [symptoms, setSymptoms] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError('');
-    setSubmitting(true);
+    setBusy(true); setError('');
     try {
-      const res = await api.createDossier({
-        category,
-        anatomicalZone,
-        symptoms,
-        healthDetails,
-        mriImages,
-        documents,
-        videoUrl,
-      });
-      onDossierCreated(res.dossier);
-      setSymptoms('');
-      setHealthDetails('');
-      setAnatomicalZone('');
-      setMriImages([]);
-      setDocuments([]);
-      setVideoUrl(null);
-      onCloseComposer();
-      void onRefresh();
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Erreur lors de la soumission.');
-    } finally {
-      setSubmitting(false);
-    }
+      await api.addReading({value: Number(value), context, measuredAt: new Date(at).toISOString(), note, symptoms});
+      setValue(''); setNote(''); setSymptoms([]); setAt(toLocalInput());
+      onSaved();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Erreur'); }
+    finally { setBusy(false); }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Action Card (matches Screenshot 2 white hero card) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            {activeSection === 'dossiers' && 'Mes Dossiers Médicaux'}
-            {activeSection === 'history' && 'Mon Historique Médical'}
-            {activeSection === 'consultations' && 'Mes Fiches de Consultation Réelle'}
-          </h2>
-          <p className="text-sm text-slate-500 mt-1">
-            {activeSection === 'dossiers' &&
-              'Espace strictement privé : vous seul et les médecins de la spécialité concernée accédez à votre traitement.'}
-            {activeSection === 'history' &&
-              'Suivi chronologique complet de vos dossiers, diagnostics reçus et consultations programmées.'}
-            {activeSection === 'consultations' &&
-              'Consultez et téléchargez en PDF vos feuilles officielles de rendez-vous en cabinet.'}
-          </p>
+    <Card title="Nouvelle mesure">
+      <form onSubmit={submit} className="space-y-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Field label="Glycémie (mg/dL)"><input type="number" inputMode="numeric" min={10} max={800} required className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} /></Field>
+          <Field label="Contexte"><select className={inputCls} value={context} onChange={(e) => setContext(e.target.value as GlucoseContext)}>
+            {Object.entries(GLUCOSE_CONTEXT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          <Field label="Date et heure"><input type="datetime-local" className={inputCls} value={at} max={toLocalInput()} onChange={(e) => setAt(e.target.value)} required /></Field>
+          <Field label="Commentaire"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Field>
         </div>
-
-        <button
-          type="button"
-          onClick={onOpenComposer}
-          className="px-4 py-2.5 bg-[#059669] hover:bg-[#047857] text-white text-sm font-semibold rounded-xl transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Nouveau Dossier Médical
-        </button>
-      </div>
-
-      {/* SECTION 1: PATIENT DOSSIERS */}
-      {activeSection === 'dossiers' && (
-        <>
-          {dossiers.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center shadow-sm">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0B57D0] flex items-center justify-center mx-auto mb-3">
-                <FolderPlus className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-slate-900">
-                Aucun dossier médical envoyé pour le moment
-              </h3>
-              <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                Choisissez votre catégorie médicale et transmettez un texte, une image IRM/Radio, une ordonnance ou une vidéo explicative.
-              </p>
-              <button
-                type="button"
-                onClick={onOpenComposer}
-                className="mt-5 px-5 py-2.5 bg-[#059669] hover:bg-[#047857] text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Créer mon premier dossier
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {dossiers.map((dossier) => {
-                const st = STATUS_LABELS[dossier.status];
-                return (
-                  <div
-                    key={dossier.id}
-                    className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          <span className="font-mono-tabular font-semibold text-slate-700">
-                            {dossier.referenceCode}
-                          </span>
-                          <span>·</span>
-                          <span className="font-semibold text-[#0B57D0]">
-                            {dossier.category}
-                          </span>
-                          {dossier.anatomicalZone && (
-                            <>
-                              <span>·</span>
-                              <span>Zone 3D : {dossier.anatomicalZone}</span>
-                            </>
-                          )}
-                          <span>·</span>
-                          <span className="font-mono-tabular">
-                            {new Date(dossier.createdAt).toLocaleString('fr-FR')}
-                          </span>
-                        </div>
-                        <h3 className="text-base font-bold text-slate-900 mt-1.5">
-                          {dossier.symptoms || 'Dossier médical transmis par média'}
-                        </h3>
-                      </div>
-
-                      <span
-                        className={`px-3 py-1 rounded-lg border text-xs font-semibold ${st.cls}`}
-                      >
-                        {st.label}
-                      </span>
-                    </div>
-
-                    {dossier.healthDetails && (
-                      <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                        {dossier.healthDetails}
-                      </p>
-                    )}
-
-                    {/* Attached MRI/X-Ray Images */}
-                    {dossier.mriImages.length > 0 && (
-                      <div>
-                        <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                          Images IRM & Radio ({dossier.mriImages.length})
-                        </p>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                          {dossier.mriImages.map((img, i) => (
-                            <button
-                              key={i}
-                              type="button"
-                              onClick={() => setLightbox({url: img.url, name: img.name})}
-                              className="group relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-950 cursor-pointer"
-                            >
-                              <img
-                                src={img.url}
-                                alt={img.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                              />
-                              <span className="absolute bottom-1.5 left-1.5 right-1.5 bg-slate-900/80 text-white text-[10px] px-2 py-0.5 rounded truncate">
-                                {img.name}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Attached Prescriptions / Medical Documents */}
-                    {dossier.documents.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {dossier.documents.map((doc, i) => {
-                          const isImage =
-                            doc.mimeType?.startsWith('image/') ||
-                            /\.(png|jpe?g|webp|gif)$/i.test(doc.name);
-                          return isImage ? (
-                            <button
-                              key={i}
-                              type="button"
-                              onClick={() => setLightbox({url: doc.url, name: doc.name})}
-                              className="inline-flex items-center gap-2 px-3 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
-                            >
-                              <ImageIcon className="w-4 h-4 text-[#0B57D0]" />
-                              {doc.name}
-                            </button>
-                          ) : (
-                            <a
-                              key={i}
-                              href={doc.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-2 px-3 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
-                            >
-                              <FileText className="w-4 h-4 text-[#0B57D0]" />
-                              {doc.name}
-                            </a>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Patient Explanatory Video */}
-                    {dossier.videoUrl && (
-                      <div>
-                        <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                          Votre vidéo explicative
-                        </p>
-                        <video
-                          src={dossier.videoUrl}
-                          controls
-                          className="w-full max-w-lg rounded-xl bg-black border border-slate-200"
-                        />
-                      </div>
-                    )}
-
-                    {/* Doctor Responses (Private to this patient) */}
-                    {dossier.responses.length > 0 && (
-                      <div className="pt-4 border-t border-slate-100 space-y-3">
-                        <p className="text-xs font-bold text-emerald-700 uppercase tracking-wider flex items-center gap-1.5">
-                          <Stethoscope className="w-4 h-4" />
-                          Traitement & Réponse du Médecin
-                        </p>
-                        {dossier.responses.map((resp) => (
-                          <div
-                            key={resp.id}
-                            className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-4 space-y-3"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                              <span className="font-bold text-slate-900">
-                                {resp.doctorName} · {resp.doctorCategory}
-                              </span>
-                              <span className="font-mono-tabular">
-                                {new Date(resp.createdAt).toLocaleString('fr-FR')}
-                              </span>
-                            </div>
-
-                            {resp.textResponse && (
-                              <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed">
-                                {resp.textResponse}
-                              </p>
-                            )}
-
-                            {resp.audioUrl && (
-                              <div>
-                                <p className="text-xs font-semibold text-slate-600 mb-1">
-                                  Message vocal explicatif du médecin :
-                                </p>
-                                <audio src={resp.audioUrl} controls className="w-full max-w-md" />
-                              </div>
-                            )}
-
-                            {resp.videoUrl && (
-                              <div>
-                                <p className="text-xs font-semibold text-slate-600 mb-1">
-                                  Vidéo explicative du traitement :
-                                </p>
-                                <video
-                                  src={resp.videoUrl}
-                                  controls
-                                  className="w-full max-w-lg rounded-xl bg-black"
-                                />
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* SECTION 2: MEDICAL HISTORY */}
-      {activeSection === 'history' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
-          {history.length === 0 ? (
-            <div className="py-10 text-center">
-              <History className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-              <p className="text-base font-bold text-slate-900">
-                Historique médical vierge
-              </p>
-              <p className="text-sm text-slate-500 mt-1">
-                Tous vos dossiers, réponses des médecins et fiches de consultation apparaîtront ici chronologiquement.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {history.map((evt) => (
-                <div
-                  key={evt.id}
-                  className="flex items-start gap-4 pb-4 border-b border-slate-100 last:border-b-0 last:pb-0"
-                >
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                      evt.type === 'dossier'
-                        ? 'bg-blue-50 text-[#0B57D0]'
-                        : evt.type === 'response'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-indigo-50 text-indigo-700'
-                    }`}
-                  >
-                    {evt.type === 'dossier' && <FileText className="w-4 h-4" />}
-                    {evt.type === 'response' && <MessageSquare className="w-4 h-4" />}
-                    {evt.type === 'consultation' && <Clock className="w-4 h-4" />}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-bold text-slate-900">{evt.title}</p>
-                      <span className="font-mono-tabular text-xs text-slate-500">
-                        {new Date(evt.date).toLocaleString('fr-FR')}
-                      </span>
-                    </div>
-                    <p className="text-xs font-semibold text-[#0B57D0] mt-0.5">
-                      {evt.category}
-                    </p>
-                    <p className="text-sm text-slate-600 mt-1 whitespace-pre-line">
-                      {evt.summary}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-xs text-slate-500">Symptômes :</span>
+          {SYMPTOMS.map((s) => (
+            <button type="button" key={s} onClick={() => setSymptoms((x) => x.includes(s) ? x.filter((y) => y !== s) : [...x, s])}
+              className={`px-2.5 py-1 rounded-full text-xs cursor-pointer border ${symptoms.includes(s) ? 'bg-teal-600 text-white border-teal-600' : 'bg-white border-slate-300 text-slate-600'}`}>{s}</button>
+          ))}
         </div>
-      )}
+        <ErrorLine msg={error} />
+        <Btn type="submit" loading={busy}><Plus className="w-4 h-4" /> Enregistrer</Btn>
+      </form>
+    </Card>
+  );
+}
 
-      {/* SECTION 3: REAL CONSULTATION SHEETS */}
-      {activeSection === 'consultations' && (
-        <>
-          {consultations.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center shadow-sm">
-              <FileText className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-              <p className="text-base font-bold text-slate-900">
-                Aucune fiche de consultation réelle reçue
-              </p>
-              <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-                Lorsqu’un médecin organise une consultation en personne, votre fiche officielle apparaîtra ici avec le bouton de téléchargement PDF.
-              </p>
+// ---------------------------------------------------------------- Meals
+function Meals({user, aiEnabled}: {user: AuthUser; aiEnabled: boolean}) {
+  const [meals, setMeals] = useState<Meal[]>([]);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [hint, setHint] = useState('');
+  const [draft, setDraft] = useState<MealAnalysisDraft | null>(null);
+  const [mealType, setMealType] = useState<MealType>('dejeuner');
+  const [at, setAt] = useState(toLocalInput());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(() => api.meals(user.id, 30).then((r) => setMeals(r.meals)).catch((e) => setError(e.message)), [user.id]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const pick = (f: File | null) => {
+    setFile(f); setDraft(null); setError('');
+    setPreview(f ? URL.createObjectURL(f) : null);
+  };
+
+  const analyze = async () => {
+    if (!file) return;
+    setBusy(true); setError('');
+    try { setDraft((await api.analyzeMeal(file, hint)).draft); }
+    catch (e) {
+      setError(e instanceof Error ? e.message : 'Erreur');
+      setDraft({description: hint, items: [], totals: {carbsG: 0, kcal: 0, proteinG: 0, fatG: 0}, uncertainty: 'elevee', notes: ''}); // manual fallback
+    }
+    finally { setBusy(false); }
+  };
+
+  const manual = () => { setDraft({description: '', items: [{name: '', grams: null, carbsG: 0, kcal: 0}], totals: {carbsG: 0, kcal: 0, proteinG: 0, fatG: 0}, uncertainty: 'elevee', notes: ''}); setFile(null); setPreview(null); };
+
+  const updateItem = (i: number, patch: Partial<MealAnalysisDraft['items'][number]>) => {
+    if (!draft) return;
+    const items = draft.items.map((it, k) => (k === i ? {...it, ...patch} : it));
+    setDraft({...draft, items, totals: {...draft.totals, carbsG: round(items.reduce((s, x) => s + (+x.carbsG || 0), 0)), kcal: round(items.reduce((s, x) => s + (+x.kcal || 0), 0))}});
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    setBusy(true); setError('');
+    try {
+      const photoUrl = file ? (await uploadFile(file)).url : null;
+      await api.addMeal({mealType, mealAt: new Date(at).toISOString(), photoUrl, description: draft.description, items: draft.items.filter((i) => i.name.trim()), totals: draft.totals, uncertainty: draft.uncertainty, source: file && aiEnabled && !error ? 'ia' : 'manuel', aiNotes: draft.notes});
+      pick(null); setDraft(null); setHint(''); load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Erreur'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <MealGuidelines />
+      <Card title="Analyser un repas">
+        <div className="grid md:grid-cols-[220px_1fr] gap-4">
+          <div>
+            <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+            <button onClick={() => fileRef.current?.click()} className="w-full aspect-square rounded-2xl border-2 border-dashed border-slate-300 flex items-center justify-center overflow-hidden text-slate-500 hover:border-teal-500 cursor-pointer">
+              {preview ? <img src={preview} alt="Repas" className="w-full h-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-sm"><Camera className="w-6 h-6" />Photo du repas</span>}
+            </button>
+          </div>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Repas"><select className={inputCls} value={mealType} onChange={(e) => setMealType(e.target.value as MealType)}>{Object.entries(MEAL_TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+              <Field label="Date et heure"><input type="datetime-local" className={inputCls} value={at} max={toLocalInput()} onChange={(e) => setAt(e.target.value)} /></Field>
             </div>
-          ) : (
-            <div className="space-y-5">
-              {consultations.map((sheet) => (
-                <ConsultationSheetCard key={sheet.id} sheet={sheet} />
-              ))}
+            <Field label="Précision (optionnel)"><input className={inputCls} placeholder="ex : couscous au poulet, 1 portion" value={hint} onChange={(e) => setHint(e.target.value)} maxLength={200} /></Field>
+            <div className="flex gap-2 flex-wrap">
+              <Btn onClick={analyze} disabled={!file || !aiEnabled} loading={busy && !draft}><Sparkles className="w-4 h-4" /> Analyser avec l'IA</Btn>
+              <Btn variant="ghost" onClick={manual}>Saisir manuellement</Btn>
             </div>
-          )}
-        </>
-      )}
-
-      {/* COMPOSER MODAL: NEW MEDICAL DOSSIER */}
-      {composerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-8">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Nouveau Dossier Médical
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Envoyez uniquement ce dont vous disposez : texte, image IRM/Radio, ordonnance ou vidéo.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onCloseComposer}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-              {formError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
-                  {formError}
-                </div>
-              )}
-
-              {/* Category selector */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-2">
-                  Catégorie médicale concernée
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {MEDICAL_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCategory(cat.id)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                        category === cat.id
-                          ? 'bg-[#0B57D0] text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Optional 3D Zone */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Zone anatomique ciblée (optionnel)
-                </label>
-                <input
-                  type="text"
-                  value={anatomicalZone}
-                  onChange={(e) => setAnatomicalZone(e.target.value)}
-                  placeholder="Ex. Ventricule Gauche, Disque Intervertébral, Poumon Droit..."
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/30"
-                />
-              </div>
-
-              {/* Written Symptoms & Health Details */}
-              <div className="grid grid-cols-1 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Symptômes principaux (optionnel si vidéo ou image jointe)
-                  </label>
-                  <input
-                    type="text"
-                    value={symptoms}
-                    onChange={(e) => setSymptoms(e.target.value)}
-                    placeholder="Décrivez brièvement vos symptômes..."
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/30"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Détails de votre état de santé (optionnel)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={healthDetails}
-                    onChange={(e) => setHealthDetails(e.target.value)}
-                    placeholder="Durée des symptômes, antécédents, douleurs, traitements en cours..."
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/30"
-                  />
-                </div>
-              </div>
-
-              {/* Dedicated Clear MRI / X-Ray Uploader + Camera Scanner */}
-              <div className="border border-blue-200 bg-blue-50/40 rounded-xl p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-[#0B57D0] flex items-center gap-1.5">
-                      <ImageIcon className="w-4 h-4" />
-                      Images IRM, Radio, Neuro & Cellules (Haute Clarté)
-                    </p>
-                    <p className="text-[11px] text-slate-600">
-                      Importez vos clichés ou utilisez la caméra pour transformer une photo en IRM, Radio, Neuro-scan ou Cellules.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setScannerOpen(true)}
-                      className="px-3 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-lg cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      Scanner Caméra (IRM / Radio)
-                    </button>
-                    <label className="px-3 py-1.5 bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold rounded-lg cursor-pointer flex items-center gap-1.5">
-                      <Upload className="w-3.5 h-3.5" />
-                      Importer IRM / Radio
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        onChange={(e) => handleMriUpload(e.target.files)}
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {mriImages.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {mriImages.map((img, idx) => (
-                      <div
-                        key={idx}
-                        className="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-300 bg-black"
-                      >
-                        <img
-                          src={img.url}
-                          alt={img.name}
-                          referrerPolicy="no-referrer"
-                          onClick={() => setLightbox({url: img.url, name: img.name})}
-                          className="w-full h-full object-cover cursor-pointer"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setMriImages((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="absolute top-1 right-1 p-0.5 bg-red-600 text-white rounded cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Prescriptions & Medical Files */}
-              <div className="border border-slate-200 rounded-xl p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <FileText className="w-4 h-4 text-slate-500" />
-                      Ordonnances & Dossiers Médicaux (optionnel)
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Comptes-rendus, bilans sanguins ou ordonnances (PDF ou photo).
-                    </p>
-                  </div>
-                  <label className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer flex items-center gap-1.5">
-                    <Upload className="w-3.5 h-3.5" />
-                    Ajouter document
-                    <input
-                      type="file"
-                      accept=".pdf,image/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => handleDocUpload(e.target.files)}
-                    />
-                  </label>
-                </div>
-
-                {documents.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {documents.map((doc, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 rounded-lg text-xs text-slate-700"
-                      >
-                        {doc.name}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDocuments((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="text-red-500 hover:text-red-700 cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Explanatory Video */}
-              <MediaRecorderWidget
-                mode="video"
-                label="Vidéo explicative de votre situation (optionnel)"
-                currentUrl={videoUrl}
-                onChangeUrl={setVideoUrl}
-              />
-
-              <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={onCloseComposer}
-                  className="px-4 py-2 text-sm font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting || uploadingFiles}
-                  className="px-5 py-2.5 bg-[#059669] hover:bg-[#047857] disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer"
-                >
-                  {submitting
-                    ? 'Envoi en cours...'
-                    : uploadingFiles
-                      ? 'Chargement des fichiers...'
-                      : 'Envoyer le Dossier Médical'}
-                </button>
-              </div>
-            </form>
+            {!aiEnabled && <p className="text-xs text-amber-700">Analyse IA non configurée sur ce serveur (GEMINI_API_KEY). Saisie manuelle disponible.</p>}
+            <ErrorLine msg={error} />
           </div>
         </div>
-      )}
 
-      <ImageLightboxModal
-        imageUrl={lightbox?.url || null}
-        imageName={lightbox?.name || ''}
-        onClose={() => setLightbox(null)}
-      />
+        {draft && (
+          <div className="mt-5 border-t border-slate-200 pt-4 space-y-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-display font-bold">Estimation à vérifier</h4>
+              <Badge tone={draft.uncertainty === 'faible' ? 'green' : draft.uncertainty === 'moyenne' ? 'amber' : 'red'}>Incertitude {draft.uncertainty === 'elevee' ? 'élevée' : draft.uncertainty}</Badge>
+            </div>
+            <Field label="Description"><input className={inputCls} value={draft.description} onChange={(e) => setDraft({...draft, description: e.target.value})} /></Field>
+            <div className="space-y-2">
+              {draft.items.map((it, i) => (
+                <div key={i} className="grid grid-cols-[1fr_70px_70px_70px_auto] gap-2 items-end">
+                  <Field label={i === 0 ? 'Aliment' : ''}><input className={inputCls} value={it.name} onChange={(e) => updateItem(i, {name: e.target.value})} /></Field>
+                  <Field label={i === 0 ? 'g' : ''}><input type="number" className={inputCls} value={it.grams ?? ''} onChange={(e) => updateItem(i, {grams: e.target.value === '' ? null : +e.target.value})} /></Field>
+                  <Field label={i === 0 ? 'Gluc. g' : ''}><input type="number" className={inputCls} value={it.carbsG} onChange={(e) => updateItem(i, {carbsG: +e.target.value})} /></Field>
+                  <Field label={i === 0 ? 'kcal' : ''}><input type="number" className={inputCls} value={it.kcal} onChange={(e) => updateItem(i, {kcal: +e.target.value})} /></Field>
+                  <button aria-label="Retirer" className="pb-2 text-slate-400 hover:text-red-600 cursor-pointer" onClick={() => setDraft({...draft, items: draft.items.filter((_, k) => k !== i)})}><Trash2 className="w-4 h-4" /></button>
+                </div>
+              ))}
+              <Btn variant="ghost" onClick={() => setDraft({...draft, items: [...draft.items, {name: '', grams: null, carbsG: 0, kcal: 0}]})}><Plus className="w-4 h-4" /> Ajouter un aliment</Btn>
+            </div>
+            <div className="flex gap-4 text-sm"><b>Total :</b><span>{draft.totals.carbsG} g glucides</span><span>{draft.totals.kcal} kcal</span><span>{draft.totals.proteinG} g protéines</span><span>{draft.totals.fatG} g lipides</span></div>
+            {draft.notes && <p className="text-xs text-slate-500">Note IA : {draft.notes}</p>}
+            <p className="text-xs text-slate-500">Estimation indicative issue d'une photo ; elle ne remplace pas un avis diététique ni une décision de traitement.</p>
+            <Btn onClick={save} loading={busy}>Enregistrer ce repas</Btn>
+          </div>
+        )}
+      </Card>
 
-      <MedicalCameraScanner
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onAttachScan={(scan) => setMriImages((prev) => [...prev, scan])}
-      />
+      <Card title="Repas récents">
+        {meals.length === 0 ? <Empty>Aucun repas enregistré.</Empty> : (
+          <ul className="grid sm:grid-cols-2 gap-3">
+            {meals.slice(0, 12).map((m) => (
+              <li key={m.id} className="flex gap-3 border border-slate-200 rounded-xl p-3">
+                {m.photoUrl ? <img src={m.photoUrl} alt="" className="w-16 h-16 rounded-lg object-cover" /> : <div className="w-16 h-16 rounded-lg bg-slate-100" />}
+                <div className="flex-1 min-w-0 text-sm">
+                  <div className="font-semibold truncate">{m.description || MEAL_TYPE_LABEL[m.mealType]}</div>
+                  <div className="text-slate-500 text-xs">{MEAL_TYPE_LABEL[m.mealType]} · {fmtDateTime(m.mealAt)}</div>
+                  <div className="text-xs mt-1">{m.totals.carbsG} g glucides · {m.totals.kcal} kcal · <Badge tone={m.source === 'ia' ? 'blue' : 'slate'}>{m.source === 'ia' ? 'IA' : 'manuel'}</Badge></div>
+                </div>
+                <button aria-label="Supprimer" className="text-slate-400 hover:text-red-600 self-start cursor-pointer" onClick={async () => { await api.deleteMeal(m.id); load(); }}><Trash2 className="w-4 h-4" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+const round = (n: number) => Math.round(n * 10) / 10;
+
+// ---------------------------------------------------------------- Doctors (consent)
+function MyDoctors({lastEvent}: {lastEvent: Notification | null}) {
+  const [links, setLinks] = useState<CareLink[]>([]);
+  const [dir, setDir] = useState<DirectoryEntry[]>([]);
+  const [error, setError] = useState('');
+  const load = useCallback(() => {
+    api.links().then((r) => setLinks(r.links)).catch((e) => setError(e.message));
+    api.directory().then((r) => setDir(r.entries.filter((e) => e.role === 'doctor'))).catch(() => {});
+  }, []);
+  useEffect(() => { load(); }, [load, lastEvent]);
+  const act = (fn: () => Promise<unknown>) => fn().then(load).catch((e) => setError(e.message));
+  const active = links.filter((l) => l.status === 'accepted' || l.status === 'pending');
+  const free = dir.filter((d) => !active.some((l) => l.doctorId === d.id));
+  const label = {pending: 'En attente', accepted: 'Actif', rejected: 'Refusé', revoked: 'Interrompu'} as const;
+
+  return (
+    <div className="space-y-4">
+      <ErrorLine msg={error} />
+      <Card title="Mes médecins">
+        {active.length === 0 ? <Empty>Vous n'êtes relié à aucun médecin.</Empty> : (
+          <ul className="divide-y divide-slate-100">
+            {active.map((l) => (
+              <li key={l.id} className="py-3 flex flex-wrap items-center gap-3 text-sm">
+                <span className="font-semibold">{l.doctorName}</span>
+                <Badge tone={l.status === 'accepted' ? 'green' : 'amber'}>{label[l.status]}</Badge>
+                {l.status === 'accepted' && (
+                  <label className="flex items-center gap-1.5 text-slate-600 cursor-pointer">
+                    <input type="checkbox" checked={l.shareMeals} onChange={(e) => act(() => api.setMealConsent(l.id, e.target.checked))} />
+                    Partager photos et nutrition des repas
+                  </label>
+                )}
+                <Btn variant="danger" className="ml-auto" onClick={() => act(() => api.revokeLink(l.id))}>{l.status === 'pending' ? 'Annuler' : 'Mettre fin au partage'}</Btn>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-slate-500 mt-2">Vos mesures ne sont visibles que par les médecins dont vous avez accepté la liaison. Vous pouvez la révoquer à tout moment.</p>
+      </Card>
+      <Card title="Demander à être suivi par un médecin">
+        {free.length === 0 ? <Empty>Aucun autre médecin disponible.</Empty> : (
+          <ul className="divide-y divide-slate-100">
+            {free.map((d) => (
+              <li key={d.id} className="py-3 flex items-center gap-3 text-sm">
+                <div><div className="font-semibold">{d.name}</div><div className="text-xs text-slate-500">{[d.specialty, d.clinic].filter(Boolean).join(' · ')}</div></div>
+                <Btn className="ml-auto" onClick={() => act(() => api.requestLink(d.id))}>Demander le suivi</Btn>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

@@ -1,0 +1,10 @@
+{
+  "_comment": "À valider. mg/dL.",
+  "targets": [
+    {"profile": "adulte_type2", "a_jeun": [80, 130], "avant_repas": [80, 130], "apres_repas_2h": [0, 180], "coucher": [100, 140], "source": ""}
+  ],
+  "hypo": {"niveau1": 70, "niveau2": 54},
+  "hyperAlerte": 250,
+  "tirTargetPct": 70,
+  "cvTargetPct": 36
+}
