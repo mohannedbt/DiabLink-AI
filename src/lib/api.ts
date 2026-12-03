@@ -160,6 +160,11 @@ export const api = {
   adminCreateUser: (b: {role: 'doctor' | 'lab'; name: string; email: string; password: string; phone?: string; governorate?: string; lat?: number; lng?: number; teleconsult?: boolean; homeSampling?: boolean; specialty?: string; clinic?: string; address?: string; city?: string}) =>
     request<{user: AuthUser}>('/api/admin/users', json('POST', b)),
   adminUpdateUser: (id: string, b: {status?: 'active' | 'suspended'; password?: string}) => request<{user: AuthUser}>(`/api/admin/users/${id}`, json('PATCH', b)),
+  adminReference: () => request<{datasets: Array<{key: string; label: string; hint: string; columns: string[]; required: string[]; count: number}>; thresholds: Record<string, number | null>}>('/api/admin/reference'),
+  adminImport: (key: string, b: {format: 'json' | 'csv'; text: string; mode: 'replace' | 'append'; dryRun?: boolean}) =>
+    request<{accepted: number; rejected: Array<{row: number; error: string}>; applied: boolean; total?: number}>(`/api/admin/reference/${key}`, json('POST', b)),
+  adminThresholds: (b: {level2Hypo: number | null; hyperAlert: number | null; tirTargetPct: number | null; cvTargetPct: number | null}) =>
+    request<{thresholds: Record<string, number | null>}>('/api/admin/thresholds', json('POST', b)),
   adminOverview: () => request<AdminOverview>('/api/admin/overview'),
 };
 

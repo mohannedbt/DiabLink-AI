@@ -5,6 +5,8 @@ import type {
   Meal,
 } from '../src/types/diablink.ts';
 
+import {reference} from './reference.ts';
+
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
@@ -63,9 +65,13 @@ export function computeStats(
   base.timeInRangePct = round((inRange / n) * 100);
   base.belowPct = round((below / n) * 100);
   base.abovePct = round((above / n) * 100);
-  base.below54Count = vals.filter((v) => v < 54).length;
+  const th = reference<{other?: {level2Hypo?: number | null; hyperAlert?: number | null; cvTargetPct?: number | null}}>('glucose-thresholds.json')?.other;
+  const lvl2 = th?.level2Hypo ?? 54;
+  const hyper = th?.hyperAlert ?? 250;
+  const cvMax = th?.cvTargetPct ?? 36;
+  base.below54Count = vals.filter((v) => v < lvl2).length;
   base.below70Count = vals.filter((v) => v < 70).length;
-  base.above250Count = vals.filter((v) => v > 250).length;
+  base.above250Count = vals.filter((v) => v > hyper).length;
   // GMI (%) = 3.31 + 0.02392 × mean glucose (mg/dL)  — Bergenstal et al., Diabetes Care 2018
   base.gmi = round(3.31 + 0.02392 * mean, 1);
 
@@ -110,16 +116,16 @@ export function computeStats(
 
   // Descriptive flags only — no diagnosis, no treatment advice.
   if (base.below54Count > 0)
-    base.flags.push(`${base.below54Count} mesure(s) < 54 mg/dL enregistrée(s) — à signaler à votre médecin.`);
+    base.flags.push(`${base.below54Count} mesure(s) < ${lvl2} mg/dL enregistrée(s) — à signaler à votre médecin.`);
   else if (base.below70Count > 0)
     base.flags.push(`${base.below70Count} mesure(s) < 70 mg/dL sur la période.`);
   if (base.above250Count > 0)
-    base.flags.push(`${base.above250Count} mesure(s) > 250 mg/dL sur la période.`);
+    base.flags.push(`${base.above250Count} mesure(s) > ${hyper} mg/dL sur la période.`);
   const fasting = base.byContext.find((c) => c.context === 'a_jeun');
   if (fasting && fasting.count >= 3 && fasting.mean > targetMax)
     base.flags.push(`Glycémie à jeun moyenne de ${fasting.mean} mg/dL, au-dessus de la cible.`);
-  if (base.cv !== null && base.cv > 36)
-    base.flags.push(`Variabilité glycémique élevée (CV ${base.cv} %, repère usuel ≤ 36 %).`);
+  if (base.cv !== null && base.cv > cvMax)
+    base.flags.push(`Variabilité glycémique élevée (CV ${base.cv} %, repère ≤ ${cvMax} %).`);
   if (base.trendDelta !== null && Math.abs(base.trendDelta) >= 20)
     base.flags.push(
       `Tendance ${base.trendDelta > 0 ? 'à la hausse' : 'à la baisse'} : ${base.trendDelta > 0 ? '+' : ''}${base.trendDelta} mg/dL entre la 1re et la 2e moitié de la période.`,

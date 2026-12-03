@@ -4,6 +4,7 @@ import {api} from '../lib/api';
 import {locate, telHref, type Position} from '../lib/geo';
 import {GOVERNORATES, type DirectoryEntry} from '../types/diablink';
 import {GuideTab, useGuide} from './GuideTab';
+import {InstallApp} from './InstallApp';
 import {Logo} from './Logo';
 import {ProviderCard} from './ProviderCard';
 import {Btn, Card, Empty, ErrorLine, inputCls} from './ui';
@@ -86,6 +87,7 @@ function Landing({onRegister, go}: {onRegister: () => void; go: (p: Page) => voi
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           <Btn className="px-6 py-3 text-base" onClick={onRegister}>Créer mon compte patient</Btn>
           <Btn variant="ghost" className="px-6 py-3 text-base" onClick={() => go('labs')}><MapPin className="w-4 h-4" /> Trouver un laboratoire</Btn>
+          <InstallApp className="!px-6 !py-3 !text-base" />
         </div>
         <div className="mt-10 grid grid-cols-3 max-w-xl mx-auto gap-3 text-center">
           <Stat n={labTotal ?? '…'} l="laboratoires référencés" />

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DiabLink AI</string>
+    <string name="title_activity_main">DiabLink AI</string>
+    <string name="package_name">tn.diablink.app</string>
+    <string name="custom_url_scheme">tn.diablink.app</string>
+</resources>

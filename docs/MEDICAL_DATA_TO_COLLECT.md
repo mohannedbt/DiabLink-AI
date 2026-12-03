@@ -8,6 +8,9 @@
 3. **Aucun conseil de dose / traitement / diagnostic** dans ce qu'on fournit. L'application est descriptive.
 4. **Données patients : uniquement fictives** pour la démo (Annexe A). Pour les labos/médecins réels : leur **accord écrit** avant d'utiliser leurs coordonnées.
 
+## Comment nous remettre les données (aucune programmation)
+Remplir un **tableur** (Excel ou Google Sheets) avec les colonnes du **modèle CSV**, puis l'enregistrer en **CSV** et le donner à l'administrateur de l'application, qui le charge dans l'écran **Données médicales** : l'application indique ligne par ligne ce qui est refusé, et ce qui est accepté est utilisé tout de suite. Six modèles : **aliments** (valeurs pour 100 g + source), **analyses de labo** (unité, valeur de référence), **repères repas** (nombre de repas, glucides par repas, horaires), **annuaire des laboratoires**, **seuils glycémiques**, **pharmacies de garde**. Une ligne **sans source est refusée** (aliments, analyses, repères, seuils, pharmacies). Plusieurs valeurs dans une cellule (ex. téléphones) : les séparer par « | ».
+
 ## Ce qui est déjà couvert (Guide pratique du diabète, déc. 2026)
 Intégré dans `reference-data/guide.json` et dans l'onglet *Guide* (chaque phrase garde son renvoi [1]–[15]) : règle 15-15 et seuil d'alerte 70 mg/dL, signes d'urgence, méthode de l'assiette, aliments à favoriser/limiter/éviter, repères médicaments, jours de maladie, activité physique, exemples de plats tunisiens (sans quantités).
 **À faire sur ce guide :** (a) compléter les URL manquantes des sources [5]–[12] et [14] ; (b) faire valider le texte condensé par un médecin ; (c) ajouter l'arabe (voir §9).

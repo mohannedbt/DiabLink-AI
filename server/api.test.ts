@@ -5,6 +5,8 @@ import path from 'node:path';
 import {after, before, test} from 'node:test';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'diablink-'));
+process.env.REFERENCE_DIR = path.join(process.env.DATA_DIR, 'ref'); // tests never touch the repo's reference-data
+fs.cpSync(path.join(process.cwd(), 'reference-data'), process.env.REFERENCE_DIR, {recursive: true});
 process.env.GEMINI_API_KEY = ''; // force the no-AI fallback paths
 
 let base = '';
@@ -292,4 +294,33 @@ test('public guide & emergency numbers are readable without an account; private 
   assert.equal(g.data.emergency.numbers[0].number, '190');
   assert.equal((await call(null, 'GET', '/api/directory')).status, 401);
   assert.equal((await call(null, 'GET', `/api/patients/${ids.p1}/glucose`)).status, 401);
+});
+
+test('admin can insert the expert data (JSON/CSV) with validation; it is served and used', async () => {
+  assert.equal((await call('p1', 'GET', '/api/admin/reference')).status, 403);
+  const st = await call('admin', 'GET', '/api/admin/reference');
+  assert.equal(st.data.datasets.find((d: any) => d.key === 'foods').count, 0);
+  // CSV with a bad row: dry run reports it, real import refuses it, nothing is written
+  const csv = 'name,carbsG,kcal,source\nCouscous cuit,23,112,CIQUAL\nPain,500,250,CIQUAL\nHarissa,5,60,';
+  const dry = await call('admin', 'POST', '/api/admin/reference/foods', {format: 'csv', text: csv, dryRun: true});
+  assert.equal(dry.data.accepted, 1);
+  assert.equal(dry.data.rejected.length, 2);
+  assert.equal((await call('admin', 'POST', '/api/admin/reference/foods', {format: 'csv', text: csv})).status, 400);
+  assert.equal((await call('admin', 'GET', '/api/admin/reference')).data.datasets.find((d: any) => d.key === 'foods').count, 0);
+  // valid import, then append updates by name
+  const ok = await call('admin', 'POST', '/api/admin/reference/foods', {format: 'csv', text: 'name;carbsG;kcal;source\nCouscous cuit;23,5;112;CIQUAL'});
+  assert.equal(ok.data.total, 1);
+  await call('admin', 'POST', '/api/admin/reference/foods', {format: 'json', mode: 'append', text: JSON.stringify([{name: 'Dattes', carbsG: 75, kcal: 280, source: 'CIQUAL'}, {name: 'couscous cuit', carbsG: 24, kcal: 113, source: 'CIQUAL'}])});
+  const ref = (await call('p1', 'GET', '/api/reference')).data;
+  assert.equal(ref.foods.length, 2);
+  assert.equal(ref.foods.find((f: any) => /couscous/i.test(f.name)).carbsG, 24);
+  // meal profile from flat CSV becomes the nested shape shown to patients
+  await call('admin', 'POST', '/api/admin/reference/mealProfiles', {format: 'csv', text: 'id,mealsPerDay,snacksPerDay,maxHoursBetweenMeals,carbsMinG,carbsMaxG,timeDejeuner,source\nadulte,3,2,5,45,60,13:00,Ordre médecins'});
+  const mp = (await call('p1', 'GET', '/api/reference')).data.mealGuidelines.profiles[0];
+  assert.deepEqual(mp.carbsPerMealG, {min: 45, max: 60});
+  assert.equal(mp.suggestedTimes.dejeuner, '13:00');
+  // thresholds feed the descriptive flags
+  assert.equal((await call('admin', 'POST', '/api/admin/thresholds', {hyperAlert: 9999})).status, 400);
+  assert.equal((await call('admin', 'POST', '/api/admin/thresholds', {hyperAlert: 300})).status, 200);
+  assert.equal((await call('admin', 'POST', '/api/admin/reference/nope', {text: 'x'})).status, 404);
 });

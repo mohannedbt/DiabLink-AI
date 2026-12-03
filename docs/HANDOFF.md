@@ -1,7 +1,7 @@
 # DiabLink AI — Répartition du travail et tâches restantes
 
 ## 1. Où en est-on
-**Terminé (testé : `npm test` → 17/17 ; `npm run qa` → 29/29 dans un vrai navigateur ; `npm run lint` et `npm run build` passent)** : authentification et rôles, consentement patient↔médecin, glycémies + statistiques réelles, repas + analyse photo Gemini, résumé IA avec garde-fous, messagerie temps réel, prescription d'analyses → créneaux → rendez-vous → résultats, recherche de médecins/labos par distance, écran Urgence + alerte au médecin, saisie hors ligne + PWA, prélèvement à domicile, onglet Guide sourcé, espaces **Patient** et **Médecin**, **toute l'API** (46 routes), un site public (accueil, guide, annuaire de 27 laboratoires, urgence), le logo et la charte (`brand/`) y compris pour Labo et Admin.
+**Terminé (testé : `npm test` → 18/18 ; `npm run qa` → 29/29 et `npm run qa:staff` → 16/16 dans un vrai navigateur ; `npm run lint` et `npm run build` passent)** : authentification et rôles, consentement patient↔médecin, glycémies + statistiques réelles, repas + analyse photo Gemini, résumé IA avec garde-fous, messagerie temps réel, prescription d'analyses → créneaux → rendez-vous → résultats, recherche de médecins/labos par distance, écran Urgence + alerte au médecin, saisie hors ligne + PWA, prélèvement à domicile, onglet Guide sourcé, espaces **Patient**, **Médecin**, **Laboratoire** (demandes, créneaux, confirmation, résultats, horaires) et **Administrateur** (compteurs, comptes, import des données médicales), une **application mobile** (PWA + projet Android `android/`, voir `docs/MOBILE.md`), **toute l'API** (46 routes), un site public (accueil, guide, annuaire de 27 laboratoires, urgence), le logo et la charte (`brand/`) y compris pour Labo et Admin.
 
 **Vérifié dans un vrai navigateur (`npm run qa`)** : pages publiques, parcours patient (saisie, unités, mesure basse, hors ligne, urgence, recherche GPS, annuaire, profil, guide, repas, résumé), médecin (liste, fiche, alerte reçue, prescription), réservation à domicile, résultats en direct, absence de débordement sur téléphone. **Les écrans Laboratoire et Administrateur n'existent pas encore** (le test pilote le labo par l'API).
 
@@ -31,12 +31,12 @@ Règles : composants de base dans `components/ui.tsx` ; ne jamais afficher de co
 
 | Id | Tâche | Niveau | Pour | Effort estimé |
 |--|--------------------------|------|-------|-----|
-| A | Écran laboratoire | Facile (UI) | Dév partenaire | 3–4 h |
-| B | Écran administrateur | Facile (UI) | Dév partenaire | 2–3 h |
+| A | Écran laboratoire | **FAIT** (testé) | — | — |
+| B | Écran administrateur + **import des données de la référente** | **FAIT** (testé) | — | — |
 | C | Collecte des données médicales | — | Référente | voir son document |
-| D1 | **QA sur téléphones réels + étendre `npm run qa`** (écrans labo/admin une fois faits) | Moyen | Dév partenaire + Lead | 2–3 h |
+| D1 | **QA sur téléphones réels** (+ compiler l'APK, `docs/MOBILE.md`) | Moyen | Dév partenaire + Lead | 2–3 h |
 | D7 | **Vérifier l'annuaire de laboratoires** (appels par échantillon, horaires, GPS, régions rurales) | Moyen | Référente + Lead | 3–4 h |
-| D2 | Brancher les données de la référente dans le code | Moyen | Dév partenaire | 2–3 h |
+| D2 | Seuils/profils : choisir le profil de repas selon le type de diabète, masquer les alertes sans seuil | Facile-moyen | Dév partenaire | 1–2 h |
 | D3 | HbA1c/résultats labo intégrés au suivi (graphique) | Moyen | Dév partenaire | 2–3 h |
 | D4 | Rapport PDF imprimable pour le médecin | Moyen | Dév partenaire | 3 h |
 | D5 | Déploiement HTTPS avec disque persistant | Moyen | Lead | 2–4 h |
@@ -54,34 +54,21 @@ Ordre conseillé : A, B → D1 → D2, D3, D4 → D5 → D6 → (E1, E3 si le te
 
 ## 5. Détail des tâches
 
-### A — Écran laboratoire : `src/components/LabWorkspace.tsx`
-Props : `{user, tab: 'demandes' | 'horaires', lastEvent}` (`lastEvent` change à chaque notification : recharger la liste). Il faudra aussi passer `onUserChange={setUser}` depuis `App.tsx` (comme pour le médecin).
+### A et B — Écrans laboratoire et administrateur : FAITS
+- `LabWorkspace.tsx` : demandes (créneaux libres réels à proposer, confirmation, saisie et publication des résultats avec unité et valeur de référence préremplies depuis `lab-tests.json`, adresse de prélèvement à domicile en évidence), horaires et services.
+- `AdminWorkspace.tsx` : Aperçu (compteurs uniquement), Comptes (créer médecin/labo, suspendre, mot de passe), **Données médicales** (voir ci-dessous).
+- Testés dans un vrai navigateur : `npm run qa:staff` (voir l'en-tête du fichier `qa/staff-qa.mjs` pour le lancer).
 
-**Onglet `demandes`** — `api.labRequests()` → `LabRequest[]`. Une carte par demande (patient, analyses, à jeun, statut via `STATUS_LABEL` de `LabRequestsPatient.tsx`) :
-| statut | action UI | appel |
-|---|---|---|
-| `demandee` | cocher des créneaux libres (`api.labSlots(user.id).slots`, groupés par jour) puis « Proposer » | `api.proposeSlots(id, startsISO[])` |
-| `creneaux_proposes` | « en attente du patient » | — |
-| `rdv_demande` | « Confirmer le rendez-vous » | `api.confirmAppointment(id)` |
-| `rdv_confirme` | formulaire résultats : une ligne par analyse (`test`, `value`, `unit`, `refRange`, `flag` normal/bas/eleve) + note, « Publier » | `api.publishResults(id, lignes, note)` |
-| `resultats_disponibles` | `<ResultsTable r={r} />` | — |
-« Annuler » partout sauf terminé : `api.cancelLabRequest(id)`. **Si `r.homeVisit` est renseigné, afficher en évidence « Prélèvement à domicile : <adresse> ».** Erreurs avec `<ErrorLine>`.
-**Onglet `horaires`** — en haut `<ProfilePanel user onUserChange />` (déjà fait : gouvernorat, téléphone, position GPS, case domicile) ; dessous un formulaire sur `user.schedule` (`LabSchedule` : `openDays`, `opensAt`, `closesAt`, `slotMinutes` ∈ {5,10,15,20,30,60}, `capacity`) → `api.updateMe({schedule})` ; aperçu des créneaux libres `api.labSlots(user.id, 7)`.
+### Insérer les données de la référente (sans toucher au code)
+Connexion administrateur → onglet **Données médicales**. Six jeux de données : aliments, analyses de labo, repères repas, annuaire des laboratoires, seuils glycémiques, pharmacies de garde. Pour chacun : **Modèle CSV** (en-têtes à remplir dans Excel/Sheets) → **Choisir un fichier** (CSV ou JSON) → **Vérifier (aperçu)** : chaque ligne invalide est listée avec la raison et rien n'est écrit → **Importer** (mode *ajouter/mettre à jour* sur la clé nom/id, ou *remplacer tout*). Les lignes sans **source** sont refusées (aliments, analyses, repères, seuils, pharmacies). Les données sont utilisées aussitôt : aliments → analyse IA des repas ; analyses → formulaire de résultats ; repères → onglet Repas du patient ; seuils (hypo niveau 2, hyper, CV, objectif de temps dans la cible) → alertes descriptives ; annuaire → recherche publique. Sur un hébergement sans disque persistant, ces fichiers sont perdus au redéploiement : voir D5.
 
-### B — Écran administrateur : `src/components/AdminWorkspace.tsx`
-1. Cartes de chiffres : `api.adminOverview()`. L'admin ne voit **jamais** de contenu médical.
-2. Tableau des comptes : `api.adminUsers('doctor' | 'lab' | 'patient')` en onglets ; Suspendre/Réactiver `api.adminUpdateUser(id, {status})` ; réinitialiser le mot de passe `api.adminUpdateUser(id, {password})` (≥ 8 caractères).
-3. Formulaire « Créer un médecin / laboratoire » : `api.adminCreateUser({role, name, email, password, phone?, governorate?, lat?, lng?, teleconsult?, homeSampling?, specialty?, clinic?, address?, city?})`. Gouvernorats : `GOVERNORATES` (`types/diablink.ts`) ; bouton « ma position » : `locate()` (`lib/geo.ts`).
-
-### D1 — QA sur appareils réels (le gros est déjà automatisé)
-`npm run qa` (fichier `qa/browser-qa.mjs`, documenté en tête de fichier) déroule 29 contrôles dans Chrome. Reste : (1) l'exécuter sur **un vrai téléphone Android** en HTTPS (géolocalisation réelle, mode avion réel, installation PWA, clavier mobile) en suivant le script de démonstration du rapport ; (2) **remplacer les étapes « labo par l'API »** du script par de vraies actions d'interface dès que la tâche A est faite ; (3) ajouter un parcours admin (tâche B) ; (4) noter les défauts (écran, étape, attendu/obtenu) et corriger les bloquants.
+### D1 — QA sur appareils réels (le gros est déjà automatisé : `npm run qa` et `npm run qa:staff`)
+`npm run qa` (fichier `qa/browser-qa.mjs`, documenté en tête de fichier) déroule 29 contrôles dans Chrome. Reste : (1) l'exécuter sur **un vrai téléphone Android** en HTTPS (géolocalisation réelle, mode avion réel, installation PWA, clavier mobile) en suivant le script de démonstration du rapport ; (2) compiler et installer l'APK Android (`docs/MOBILE.md`) ; (3) noter les défauts (écran, étape, attendu/obtenu) et corriger les bloquants.
 *Critère :* parcours complet sans erreur console ni écran blanc sur téléphone, `npm run qa` toujours vert.
 
-### D2 — Brancher les données de la référente
-- `reference-data/glucose-thresholds.json` → `server/stats.ts` : remplacer les valeurs codées en dur (54, 250, CV 36 %, cible TIR, variation 20) par des paramètres lus via `reference()` ; si le fichier est vide, ne pas afficher les alertes concernées. Ajouter un test.
-- `reference-data/lab-tests.json` → préremplir unité/valeurs de référence dans le formulaire de résultats (tâche A).
-- `reference-data/labs.tn.json` contient déjà l'**annuaire de 27 laboratoires** (consultation et appel uniquement, déjà branché dans la recherche et la page publique). **Ne pas** les transformer en comptes sans l'accord du laboratoire ; pour un laboratoire partenaire, le créer via l'écran admin (tâche B), avec horaires et GPS vérifiés. Médecins réels : même principe.
-- `meal-guidelines.json` est déjà affiché (`MealGuidelines.tsx`) quand `profiles` n'est pas vide ; choisir le profil selon `user.profile.diabetesType`.
+### D2 — Terminer le branchement des données
+Déjà fait : seuils (`server/stats.ts` lit `glucose-thresholds.json`, repli sur 54 / 250 / CV 36 % si vide), préremplissage des résultats labo, import par l'écran admin, annuaire de 27 laboratoires (consultation et appel uniquement : **ne pas** les transformer en comptes sans l'accord du laboratoire ; pour un partenaire, créer le compte via l'écran admin avec horaires et GPS vérifiés).
+Reste : choisir le profil de `meal-guidelines.json` selon `user.profile.diabetesType` (aujourd'hui le premier profil est affiché), utiliser `targets` (cibles par contexte) dans les statistiques, et ne pas afficher d'alerte « variation » tant qu'aucun seuil n'est fourni. Ajouter un test.
 
 ### D3 — Résultats labo dans le suivi (Annexe, étape 7 « intégrés au suivi »)
 Extraire des `LabRequest` (`status = resultats_disponibles`) les lignes dont `test` contient « HbA1c », convertir `value` en nombre, tracer la courbe dans l'onglet Suivi (patient) et la fiche patient (médecin) à côté du GMI estimé, avec la mention « HbA1c de laboratoire ≠ GMI estimé ». Pas de nouveau endpoint nécessaire (`api.labRequests(patientId)`).
@@ -114,4 +101,4 @@ Extraire les textes en dictionnaire `fr`/`ar`, `dir="rtl"`, textes médicaux tra
 Dépendent de données (référente) ou d'un prestataire externe ; ne pas démarrer avant d'avoir la source.
 
 ## 6. Critères de fin communs
-`npm run lint`, `npm test`, `npm run build` et `npm run qa` verts ; parcours démo complet sans erreur ; aucune valeur médicale introduite sans source ; documentation mise à jour.
+`npm run lint`, `npm test`, `npm run build`, `npm run qa` et `npm run qa:staff` verts ; parcours démo complet sans erreur ; aucune valeur médicale introduite sans source ; documentation mise à jour.

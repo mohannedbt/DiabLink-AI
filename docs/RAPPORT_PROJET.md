@@ -26,7 +26,7 @@ DiabLink AI est une plateforme web qui relie **le patient diabétique, son méde
 | 6. Créneaux réels et confirmation | Le labo propose des créneaux calculés sur son planning moins les réservations réelles ; le patient choisit ; le labo confirme ; capacité par créneau respectée | ✅ testé |
 | 7. Résultats partagés et **intégrés au suivi** | Résultats publiés au patient et au médecin ; **pas encore de courbe HbA1c dans le suivi** | ⚠️ partiel (tâche D3) |
 | Annuaire des laboratoires (fourni par l'équipe) | 27 laboratoires, recherche par nom/ville/adresse (arabe et latin), gouvernorat, prélèvement à domicile, distance approximative ; **publics, sans compte** ; marqués « non vérifiés » | ✅ testé |
-| Espace patient / médecin / laboratoire | Patient et médecin : interface faite. Laboratoire et administrateur : **API prête, interface à faire** (tâches A, B) | ⚠️ partiel |
+| Espace patient / médecin / laboratoire | Les quatre espaces ont une interface : patient, médecin, **laboratoire** (demandes, créneaux, confirmation, résultats, horaires) et **administrateur** (comptes, import des données) ; testés dans le navigateur | ✅ testé |
 | Messagerie et notifications | Temps réel (SSE) + cloche | ✅ |
 | Rôle de l'IA : suivi, repas, résumé, assistance à l'organisation | Voir §5 | ✅ (sauf « classer/résumer les informations utiles » : seulement le résumé) |
 | Sécurité : pas de diagnostic/urgence/dose ; données fictives ; droits d'accès | Voir §6 | ✅ |
@@ -86,7 +86,7 @@ DiabLink AI est une plateforme web qui relie **le patient diabétique, son méde
    └─ client API typé (src/lib/api.ts) + SSE (notifications temps réel)
                 │ HTTPS · jeton Bearer
  Serveur Node (Express 4, TypeScript)
-   ├─ app.ts        46 routes REST (dont 2 publiques), validation, contrôle d'accès par rôle
+   ├─ app.ts        49 routes REST (dont 2 publiques), validation, contrôle d'accès par rôle
    ├─ stats.ts      indicateurs glycémiques (déterministes)
    ├─ ai.ts         Gemini : résumé, analyse de repas, garde-fous
    ├─ labSlots.ts   créneaux = planning hebdo − réservations réelles
@@ -95,11 +95,13 @@ DiabLink AI est une plateforme web qui relie **le patient diabétique, son méde
  reference-data/    données médicales remplies par la référente (guide, foods, seuils…)
 ```
 **Modèle de données :** utilisateurs (patient/médecin/labo/admin), liaisons (consentement), mesures, repas, messages, notifications, demandes d'analyse (statuts : demandée → créneaux proposés → rendez-vous demandé → confirmé → résultats ; annulée), résumés IA.
-**Origine :** dépôt dérivé de *Rayen59/IRM* (Express + Vite/React + Tailwind, stockage JSON, SSE conservés) ; domaine entièrement réécrit (≈ 4 700 lignes TypeScript/JavaScript, tests compris). Le projet d'origine (plateforme d'anatomie 3D) a été retiré, ainsi que ses identifiants administrateur codés en dur.
+**Origine :** dépôt dérivé de *Rayen59/IRM* (Express + Vite/React + Tailwind, stockage JSON, SSE conservés) ; domaine entièrement réécrit (≈ 6 000 lignes TypeScript/JavaScript, tests compris). Le projet d'origine (plateforme d'anatomie 3D) a été retiré, ainsi que ses identifiants administrateur codés en dur.
 
 ## 8. Qualité : ce qui est vérifié et ce qui ne l'est pas
-**1) Tests d'API automatiques — 17 tests, tous réussis (`npm test`)** : inscription et rôles ; refus sans authentification ou avec mauvais rôle ; validation des mesures ; consentement, partage des repas et révocation ; conversion d'unités ; statistiques ; repli IA local et filtre de sécurité ; messagerie réservée aux liés ; flux laboratoire complet avec capacité par créneau ; suspension de compte ; recherche par distance (tri, rayon, filtres, position non stockée) ; alerte d'urgence (message, notification, limitation) ; rejeu hors ligne sans doublon ; prélèvement à domicile ; annuaire public (27 fiches, recherche arabe/latin, tri par distance, aucune prescription possible vers l'annuaire) ; guide et numéros publics sans fuite de données privées.
+**1) Tests d'API automatiques — 18 tests, tous réussis (`npm test`)** : inscription et rôles ; refus sans authentification ou avec mauvais rôle ; validation des mesures ; consentement, partage des repas et révocation ; conversion d'unités ; statistiques ; repli IA local et filtre de sécurité ; messagerie réservée aux liés ; flux laboratoire complet avec capacité par créneau ; suspension de compte ; recherche par distance (tri, rayon, filtres, position non stockée) ; alerte d'urgence (message, notification, limitation) ; rejeu hors ligne sans doublon ; prélèvement à domicile ; annuaire public (27 fiches, recherche arabe/latin, tri par distance, aucune prescription possible vers l'annuaire) ; guide et numéros publics sans fuite de données privées.
 **2) Tests navigateur réels — 29 contrôles, tous réussis (`npm run qa`)** : Chrome piloté sur l'application construite et amorcée, avec géolocalisation simulée (Kasserine) et coupure réseau. Parcours couverts : pages publiques ; connexion ; saisie en g/L convertie ; carte « mesure basse » ; **file hors ligne puis synchronisation** ; écran Urgence et alerte (reçue par le médecin) ; recherche autour de ma position ; annuaire avec noms arabes ; profil ; guide ; repas manuel ; résumé local ; fiche patient côté médecin ; prescription vers un laboratoire de la plateforme ; réservation **à domicile** ; résultats et notification en direct ; absence de débordement horizontal sur téléphone.
+
+**2 bis) Tests navigateur — espaces laboratoire et administrateur, 16 contrôles, tous réussis (`npm run qa:staff`)** : le laboratoire propose des créneaux réels, confirme le rendez-vous choisi par le patient (mise à jour en direct), publie les résultats reçus par le patient, modifie ses horaires ; l'administrateur voit des compteurs seulement, crée et suspend un compte, charge un CSV (aperçu qui signale la ligne invalide sans rien écrire, puis import), règle les seuils ; absence de débordement sur téléphone. Les données importées sont aussitôt servies aux patients.
 **3) Défauts réels trouvés par ces tests puis corrigés :** boutons d'en-tête déformés sur téléphone ; débordement horizontal de la page sur 390 px (en-tête, messagerie avec un lien long, onglet Cabinet) ; barre d'onglets tronquée sur ordinateur ; message d'erreur qui restait affiché après le retour du réseau ; dernière date du graphique coupée ; (côté serveur, trouvé plus tôt) écritures concurrentes du fichier de données.
 **4) Non vérifié :** téléphones physiques (seulement un émulateur de taille d'écran) ; géolocalisation et mode hors ligne sur appareil réel et en HTTPS ; appels Gemini réels (aucune clé) et leur précision ; charge ; audit d'accessibilité ; les écrans **Laboratoire** et **Administrateur** (non développés : le test pilote le laboratoire par l'API).
 
@@ -120,13 +122,13 @@ Source médicale principale : *Guide pratique du diabète* (décembre 2026, réf
 | Fichiers photos accessibles par lien | Moyenne | Noms aléatoires ; protection prévue (E3a) |
 | Stockage monoserveur, sans sauvegarde automatique | Moyenne | Sauvegarde du dossier `data/` ; migration SQL (E4) |
 | Disponibilités de labo simulées | Faible | Annoncé ; intégration réelle dépend des laboratoires |
-| Interface testée sur navigateur mais pas sur téléphone réel | Moyenne | Tâche D1 (reste : appareils physiques, HTTPS) |
+| Interface testée sur navigateur mais pas sur téléphone réel ; APK Android non compilé (pas d'Android SDK dans l'environnement de développement) | Moyenne | Tâche D1 : `docs/MOBILE.md` (Android Studio, HTTPS) |
 | Annuaire de laboratoires possiblement inexact (source de type IA, sans horaires ni GPS) | Moyenne | Affiché « non vérifié » partout ; vérification par échantillon (donnée n°7) ; ne sert qu'à appeler |
 | Aucune couverture des régions rurales de l'intérieur dans l'annuaire | Moyenne | Comptes de démonstration synthétiques pour la démo ; collecte ciblée Kasserine, Sidi Bouzid, Kairouan… |
 
 ## 11. Répartition du travail et avancement
-- **Fait (Claude / lead)** : backend complet, API pour les 4 rôles, tests API et navigateur, IA, hors ligne/urgence/recherche, espaces patient et médecin, site public, annuaire, logo et charte, guide, documentation.
-- **Dév partenaire** : A (labo), B (admin), puis D1–D4 ; **Référente médicale** : collecte (17 données) ; **Lead** : déploiement, évaluation, E1/E3. Détail, critères d'acceptation et estimations : `HANDOFF`.
+- **Fait (Claude / lead)** : backend complet, API pour les 4 rôles, tests API et navigateur, IA, hors ligne/urgence/recherche, **les quatre espaces (patient, médecin, laboratoire, administrateur)**, **import des données médicales par l'administrateur (CSV/JSON validé, sans toucher au code)**, **application mobile (PWA installable + projet Android Capacitor, `docs/MOBILE.md`)**, site public, annuaire, logo et charte, guide, documentation.
+- **Dév partenaire** : D1–D4 (QA téléphone, APK, rapport PDF médecin, HbA1c dans le suivi) ; **Référente médicale** : collecte (17 données) puis import via l'écran admin ; **Lead** : déploiement, évaluation, E1/E3. Détail, critères d'acceptation et estimations : `HANDOFF`.
 
 ## 12. Feuille de route (après le hackathon)
 1. **Avant tout pilote** : sécurité renforcée (E3), base SQL (E4), cadre légal, validation médicale du contenu et de l'IA.
@@ -148,7 +150,7 @@ Source médicale principale : *Guide pratique du diabète* (décembre 2026, réf
 3. **Résumé IA** : générer 14 jours ; montrer observations, questions pour le médecin et l'avertissement.
 4. **Mon médecin** : « Autour de ma position » (ou gouvernorat Kasserine) → les médecins triés par distance, téléconsultation ; demander le suivi à `doctor.sidibouzid@`. Décocher le partage des repas.
 5. **Médecin** (`doctor@`) : accepter la demande ; fiche patient ; le partage des repas est bien refusé ; générer un résumé ; **prescrire** HbA1c au labo de Sidi Bouzid (domicile).
-6. **Laboratoire** (`lab.sidibouzid@` ; son écran reste à faire, tâche A — en attendant, utiliser l'API ou `npm run qa`) : proposer des créneaux. **Patient** : cocher « prélèvement à domicile », choisir un créneau. **Labo** : confirmer puis publier le résultat. **Patient et médecin** voient le résultat et la notification en direct.
+6. **Laboratoire** (`lab.sidibouzid@`, écran « Demandes ») : proposer des créneaux libres. **Patient** : cocher « prélèvement à domicile », choisir un créneau. **Labo** : confirmer puis publier le résultat. **Patient et médecin** voient le résultat et la notification en direct.
 7. **Urgence** : bouton rouge — numéros, contact `Sami (fils)`, envoyer l'alerte (médecin reçoit message + notification) ; montrer la limite d'une alerte / 2 min.
 8. **Hors ligne** : mode avion, saisir une mesure → bandeau « en attente » ; réseau rétabli → envoyée.
 9. **Droits** : le patient révoque la liaison → le médecin perd l'accès immédiatement.

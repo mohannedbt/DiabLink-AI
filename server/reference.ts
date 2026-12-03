@@ -1,7 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 
-const DIR = path.join(process.cwd(), 'reference-data');
+export const REF_DIR = process.env.REFERENCE_DIR || path.join(process.cwd(), 'reference-data');
+const DIR = REF_DIR;
+export const clearReferenceCache = () => cache.clear();
 const cache = new Map<string, unknown>();
 
 /** Loads a JSON file filled in by the medical expert. Returns null if missing/invalid. */

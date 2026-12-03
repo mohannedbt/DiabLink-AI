@@ -1,0 +1,7 @@
+{
+  "appId": "tn.diablink.app",
+  "appName": "DiabLink AI",
+  "webDir": "dist",
+  "server": {"url": "https://REMPLACER-PAR-VOTRE-DOMAINE.tn", "cleartext": false},
+  "android": {"allowMixedContent": false}
+}

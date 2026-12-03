@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import express from 'express';
 import multer from 'multer';
+import fs from 'fs';
 import path from 'path';
 import {
   DEFAULT_LAB_SCHEDULE,
@@ -37,7 +38,8 @@ import {
 import {UPLOADS_DIR, db, save, type StoredLink, type StoredUser} from './db.ts';
 import {distanceKm, validCoords} from './geo.ts';
 import {freeSlots, hhmmValid, slotLoad} from './labSlots.ts';
-import {labsNote, reference, referenceFoods, referenceLabs} from './reference.ts';
+import {labsNote, reference, referenceFoods, referenceLabs, clearReferenceCache, REF_DIR} from './reference.ts';
+import {DATASETS, applyImport, currentRows, datasetByKey, parseImport} from './referenceImport.ts';
 import {computeStats} from './stats.ts';
 
 const id = () => crypto.randomUUID();
@@ -996,6 +998,49 @@ export function createApiApp() {
       activeLinks: d.links.filter((l) => l.status === 'accepted').length,
     };
     res.json(o);
+  }));
+
+  // ---------- admin: insert the medical expert's data (no code change needed) ----------
+  app.get('/api/admin/reference', guard('admin'), h((_req, res) => {
+    res.json({
+      datasets: DATASETS.map((d) => ({key: d.key, label: d.label, hint: d.hint, columns: d.columns, required: d.required, count: currentRows(d).length})),
+      thresholds: reference<{other?: Record<string, number | null>}>('glucose-thresholds.json')?.other ?? {},
+    });
+  }));
+
+  // Validate (dryRun) or apply an import. format: json|csv, mode: replace|append.
+  app.post('/api/admin/reference/:key', guard('admin'), h((req, res) => {
+    const d = datasetByKey(req.params.key);
+    if (!d) throw notFound('Jeu de données inconnu.');
+    const format = req.body.format === 'csv' ? 'csv' : 'json';
+    const mode = req.body.mode === 'append' ? 'append' : 'replace';
+    const text = String(req.body.text ?? '');
+    if (!text.trim()) throw bad('Contenu vide.');
+    const {accepted, rejected} = parseImport(d, format, text);
+    if (req.body.dryRun === true) return void res.json({accepted: accepted.length, rejected, applied: false});
+    if (rejected.length) throw bad(`Import refusé : ${rejected.length} ligne(s) invalide(s). Corrigez puis réessayez (aperçu disponible).`);
+    if (!accepted.length) throw bad('Aucune ligne à importer.');
+    const total = applyImport(d, accepted, mode);
+    res.json({accepted: accepted.length, rejected: [], applied: true, total});
+  }));
+
+  // Single thresholds (level-2 hypo, hyper alert, CV and TIR targets) used by the descriptive flags.
+  app.post('/api/admin/thresholds', guard('admin'), h((req, res) => {
+    const fields: Array<[string, number, number]> = [['level2Hypo', 30, 69], ['hyperAlert', 181, 600], ['tirTargetPct', 1, 100], ['cvTargetPct', 10, 100]];
+    const other: Record<string, number | null> = {};
+    for (const [k, lo, hi] of fields) {
+      const v = req.body[k];
+      if (v === null || v === undefined || v === '') other[k] = null;
+      else if (typeof v === 'number' && v >= lo && v <= hi) other[k] = v;
+      else throw bad(`${k} : nombre entre ${lo} et ${hi} (ou vide pour la valeur par défaut).`);
+    }
+    const file = path.join(REF_DIR, 'glucose-thresholds.json');
+    const doc = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    doc.other = {...doc.other, ...other};
+    fs.writeFileSync(file + '.tmp', JSON.stringify(doc, null, 2) + '\n');
+    fs.renameSync(file + '.tmp', file);
+    clearReferenceCache();
+    res.json({thresholds: doc.other});
   }));
 
   // ---------- errors ----------
