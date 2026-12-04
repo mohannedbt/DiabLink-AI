@@ -1,0 +1,17 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>
+body{width:400px;font:13px/1.45 system-ui,sans-serif;color:#0f172a;margin:0}
+header{background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;padding:12px 14px}header b{font-size:15px;display:block}header span{opacity:.9;font-size:12px}
+main{padding:12px 14px}button{cursor:pointer;font:inherit}
+#go{width:100%;background:#0d9488;color:#fff;border:0;border-radius:10px;padding:10px;font-weight:700;font-size:14px}#go:hover{background:#0f766e}
+label.o{display:flex;gap:6px;margin:8px 0;font-size:12px;color:#475569}
+#res{margin-top:10px}.ok{color:#047857}.warn{color:#b45309}.ko{color:#b91c1c}ul{margin:4px 0 8px;padding-left:18px;font-size:12px}
+details{margin-top:10px;border-top:1px solid #e2e8f0;padding-top:8px}summary{cursor:pointer;font-weight:600;color:#0f766e}
+.f{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid #f1f5f9;font-size:12px}.f button{border:1px solid #99f6e4;background:#f0fdfa;border-radius:6px;padding:2px 8px;color:#0f766e}
+small{color:#64748b;display:block;margin-top:8px}
+</style></head><body><header><b>Annexe B — DiabLink AI</b><span>Remplit la fiche projet. Ne soumet rien.</span></header>
+<main><button id="go">Remplir la fiche</button>
+<label class="o"><input type="checkbox" id="ow"> Écraser aussi les champs déjà remplis</label>
+<div id="res"></div>
+<details><summary>Copier un champ à la main</summary><div id="copy"></div></details>
+<small>Contact, membres, lien de la vidéo : à saisir vous-même. Relisez avant d'enregistrer.</small></main>
+<script src="data.js"></script><script src="popup.js"></script></body></html>
