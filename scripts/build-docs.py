@@ -8,6 +8,7 @@ DATE = '3 décembre 2026'
 JOBS = [  # md, output name, title, subtitle, audience, toc
  ('RAPPORT_PROJET.md', 'DiabLink_AI_Rapport_de_projet.pdf', 'Rapport de projet', 'Plateforme de suivi du diabète et de coordination des soins patient – médecin – laboratoire', 'Jury, partenaires, équipe', True),
  ('MEDICAL_DATA_TO_COLLECT.md', 'DiabLink_AI_Donnees_a_collecter.pdf', 'Données à collecter', 'Liste complète des données médicales et de terrain nécessaires pour rendre l’application réaliste', 'Référente médicale', False),
+ ('ANNEXE_B_FICHE_PROJET.md', 'DiabLink_AI_Annexe_B_textes_a_copier.pdf', 'Annexe B — textes à copier', 'Fiche projet du jury : un texte par champ du formulaire', 'Équipe (à compléter avant 22:00)', False),
  ('HANDOFF.md', 'DiabLink_AI_Guide_equipe_et_taches.pdf', 'Guide d’équipe et tâches', 'Qui fait quoi : état d’avancement, tableau des tâches, détail et critères d’acceptation', 'Développeurs et lead', False),
 ]
 def chrome(html: pathlib.Path, pdf: pathlib.Path):
