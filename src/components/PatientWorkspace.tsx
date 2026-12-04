@@ -123,7 +123,7 @@ function TargetEditor({user, onUserChange}: {user: AuthUser; onUserChange: (u: A
 
 function ReadingForm({onSaved}: {onSaved: () => void}) {
   const [value, setValue] = useState('');
-  const [unit, setUnit] = useState<'mg/dL' | 'g/L' | 'mmol/L'>('mg/dL');
+  const [unit, setUnit] = useState<'mg/dL' | 'g/L' | 'mmol/L'>('g/L');
   const [low, setLow] = useState<number | null>(null);
   const [queued, setQueued] = useState(pendingCount());
   useEffect(() => {

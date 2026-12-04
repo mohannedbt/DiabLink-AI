@@ -110,6 +110,8 @@ DiabLink AI est une plateforme web qui relie **le patient diabétique, son méde
 ![Suivi du patient](img/patient-suivi.jpg)
 
 ## 9. Données et sources
+**Mise à jour 4 déc. :** la référente a transmis un tableau nutritionnel de 20 plats (2 versions contradictoires) et une « Réponse documentée » de 11 pages. 17 plats (version « pour 100 g ») sont chargés comme **provisoires, statut « à vérifier »** ; les écarts à lever (base du 2e tableau, « Jelbana », brik/thé, sources précises) sont listés dans le document de collecte. L'unité de saisie par défaut est désormais g/L. Les seuils 54 / 250 / CV 36 % restent des paramètres à valider.
+
 Source médicale principale : *Guide pratique du diabète* (décembre 2026, références [1]–[15]), intégré tel quel (condensé) et sourcé. **Annuaire de laboratoires :** 27 fiches fournies par l'équipe (voir §4 bis), à vérifier par échantillon téléphonique avant toute utilisation réelle. **Ce que le guide ne fournit pas** et qui reste à collecter par la référente : valeurs nutritionnelles tunisiennes, seuils et cibles au-delà de 70 mg/dL, repas/horaires et Ramadan, valeurs de référence des analyses, laboratoires et médecins réels, vérification des numéros d'urgence, protocoles nationaux (la source [15] précise qu'aucune recommandation nationale n'est attribuée sans document officiel), cadre légal, textes en arabe. Les fichiers correspondants sont **volontairement vides** : aucune valeur non sourcée ne peut atteindre un patient. Détail complet : `MEDICAL_DATA_TO_COLLECT`.
 
 ## 10. Limites et risques

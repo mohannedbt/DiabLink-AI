@@ -1,5 +1,170 @@
 {
-  "_comment": "VIDE VOLONTAIREMENT. Le Guide fourni ne contient pas de valeurs nutritionnelles. Dès que 'foods' est rempli (avec source), il est injecté dans l'analyse IA des repas comme table de référence. Ne mettre que des valeurs vérifiées (ex. table de composition ANSES-CIQUAL / INNTA).",
-  "_example_entry": {"name": "…", "carbsG": 0, "kcal": 0, "proteinG": 0, "fatG": 0, "fiberG": 0, "gi": null, "portionG": 0, "household": "…", "source": "obligatoire"},
-  "foods": []
+  "_comment": "Valeurs pour 100 g. Statut 'a_verifier' = reçu de l'équipe, non validé par une diététicienne ; ne pas présenter comme mesures. Brik (par pièce), Thé (par 100 ml) et « Jelbana » (nom/valeurs incohérents) volontairement non importés.",
+  "_example_entry": {
+    "name": "…",
+    "carbsG": 0,
+    "kcal": 0,
+    "proteinG": 0,
+    "fatG": 0,
+    "fiberG": 0,
+    "gi": null,
+    "portionG": 0,
+    "household": "…",
+    "source": "obligatoire"
+  },
+  "foods": [
+    {
+      "name": "Couscous tunisien",
+      "carbsG": 28,
+      "kcal": 170,
+      "proteinG": 6,
+      "fatG": 4,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Lablabi",
+      "carbsG": 18,
+      "kcal": 120,
+      "proteinG": 6,
+      "fatG": 3,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Makrouna",
+      "carbsG": 26,
+      "kcal": 180,
+      "proteinG": 7,
+      "fatG": 5,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Ojja",
+      "carbsG": 8,
+      "kcal": 150,
+      "proteinG": 12,
+      "fatG": 8,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Chakchouka",
+      "carbsG": 10,
+      "kcal": 140,
+      "proteinG": 8,
+      "fatG": 7,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Mloukhia",
+      "carbsG": 6,
+      "kcal": 110,
+      "proteinG": 8,
+      "fatG": 6,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Légumes farcis",
+      "carbsG": 10,
+      "kcal": 120,
+      "proteinG": 4,
+      "fatG": 6,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Bsinia",
+      "carbsG": 55,
+      "kcal": 350,
+      "proteinG": 7,
+      "fatG": 12,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Dattes",
+      "carbsG": 75,
+      "kcal": 282,
+      "proteinG": 2,
+      "fatG": 0,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Orange (fruit de saison)",
+      "carbsG": 12,
+      "kcal": 47,
+      "proteinG": 1,
+      "fatG": 0,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Salade tunisienne",
+      "carbsG": 7,
+      "kcal": 50,
+      "proteinG": 1,
+      "fatG": 2,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Harissa",
+      "carbsG": 6,
+      "kcal": 50,
+      "proteinG": 1,
+      "fatG": 3,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Thon à la tomate",
+      "carbsG": 5,
+      "kcal": 120,
+      "proteinG": 24,
+      "fatG": 2,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Sardines grillées",
+      "carbsG": 0,
+      "kcal": 190,
+      "proteinG": 25,
+      "fatG": 10,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Loup de mer (poisson)",
+      "carbsG": 0,
+      "kcal": 120,
+      "proteinG": 22,
+      "fatG": 4,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Poulet grillé",
+      "carbsG": 0,
+      "kcal": 165,
+      "proteinG": 31,
+      "fatG": 4,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    },
+    {
+      "name": "Pain tunisien",
+      "carbsG": 52,
+      "kcal": 265,
+      "proteinG": 9,
+      "fatG": 3,
+      "source": "Fiche nutritionnelle de l'équipe (image WhatsApp, 3 déc. 2026), citant CIQUAL 2024 / Guide pratique 2026 — valeurs moyennes, recette non pesée",
+      "status": "a_verifier"
+    }
+  ]
 }

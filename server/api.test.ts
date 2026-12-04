@@ -299,14 +299,14 @@ test('public guide & emergency numbers are readable without an account; private 
 test('admin can insert the expert data (JSON/CSV) with validation; it is served and used', async () => {
   assert.equal((await call('p1', 'GET', '/api/admin/reference')).status, 403);
   const st = await call('admin', 'GET', '/api/admin/reference');
-  assert.equal(st.data.datasets.find((d: any) => d.key === 'foods').count, 0);
+  assert.equal(st.data.datasets.find((d: any) => d.key === 'foods').count, 17); // provisional team table
   // CSV with a bad row: dry run reports it, real import refuses it, nothing is written
   const csv = 'name,carbsG,kcal,source\nCouscous cuit,23,112,CIQUAL\nPain,500,250,CIQUAL\nHarissa,5,60,';
   const dry = await call('admin', 'POST', '/api/admin/reference/foods', {format: 'csv', text: csv, dryRun: true});
   assert.equal(dry.data.accepted, 1);
   assert.equal(dry.data.rejected.length, 2);
   assert.equal((await call('admin', 'POST', '/api/admin/reference/foods', {format: 'csv', text: csv})).status, 400);
-  assert.equal((await call('admin', 'GET', '/api/admin/reference')).data.datasets.find((d: any) => d.key === 'foods').count, 0);
+  assert.equal((await call('admin', 'GET', '/api/admin/reference')).data.datasets.find((d: any) => d.key === 'foods').count, 17);
   // valid import, then append updates by name
   const ok = await call('admin', 'POST', '/api/admin/reference/foods', {format: 'csv', text: 'name;carbsG;kcal;source\nCouscous cuit;23,5;112;CIQUAL'});
   assert.equal(ok.data.total, 1);

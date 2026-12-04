@@ -24,7 +24,7 @@ const GOV = GOVERNORATES as readonly string[];
 
 export const DATASETS: Dataset[] = [
   {key: 'foods', label: 'Aliments et plats (glucides, kcal)', file: 'foods.tn.json', arrayKey: 'foods',
-    columns: ['name', 'carbsG', 'kcal', 'proteinG', 'fatG', 'fiberG', 'gi', 'portionG', 'household', 'source'],
+    columns: ['name', 'carbsG', 'kcal', 'proteinG', 'fatG', 'fiberG', 'gi', 'portionG', 'household', 'source', 'status'],
     numeric: ['carbsG', 'kcal', 'proteinG', 'fatG', 'fiberG', 'gi', 'portionG'], required: ['name', 'carbsG', 'kcal', 'source'],
     validate: (r) => (r.carbsG as number) < 0 || (r.carbsG as number) > 100 ? 'carbsG doit être entre 0 et 100 (pour 100 g)' : (r.kcal as number) < 0 || (r.kcal as number) > 900 ? 'kcal hors limites (0–900 pour 100 g)' : null,
     hint: 'Valeurs pour 100 g, avec la source (ex. table CIQUAL). Utilisé pour guider l’analyse IA des repas.'},

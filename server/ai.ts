@@ -150,7 +150,7 @@ export async function analyzeMealPhoto(
   if (!ai) throw new Error('AI_UNAVAILABLE');
   const foods = referenceFoods();
   const grounding = foods.length
-    ? `\n\nTable de référence validée (pour 100 g) — utilise ces valeurs quand l'aliment correspond :\n${JSON.stringify(foods.map((f) => ({n: f.name, c: f.carbsG, k: f.kcal, portion: f.portionG})))}`
+    ? `\n\nTable de référence (pour 100 g ; valeurs moyennes, certaines non encore validées : garde une incertitude au moins « moyenne » et rappelle que la recette change tout) — utilise ces valeurs quand l'aliment correspond :\n${JSON.stringify(foods.map((f) => ({n: f.name, c: f.carbsG, k: f.kcal, portion: f.portionG})))}`
     : '';
   const res = await ai.models.generateContent({
     model: MODEL,

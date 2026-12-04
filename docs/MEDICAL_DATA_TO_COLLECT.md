@@ -8,6 +8,16 @@
 3. **Aucun conseil de dose / traitement / diagnostic** dans ce qu'on fournit. L'application est descriptive.
 4. **Données patients : uniquement fictives** pour la démo (Annexe A). Pour les labos/médecins réels : leur **accord écrit** avant d'utiliser leurs coordonnées.
 
+## Reçu le 4 décembre : tableau de 20 plats (2 versions) et « Réponse documentée » (11 p.)
+**Appliqué dans l'application :** 17 plats du tableau « pour 100 g » sont chargés comme **provisoires** (statut *à vérifier*, source = la fiche de l'équipe ; l'analyse IA les utilise comme repères moyens, avec incertitude au moins « moyenne »). Unité de saisie par défaut : **g/L** (changeable), conformément à la réponse documentée §18.
+**À trancher / corriger par la référente :**
+1. **Les deux tableaux se contredisent** (couscous 28 g de glucides vs 68 g ; lablabi 18 g vs 50 g ; brik 220 vs 280 kcal) et le second n'indique pas sa base (100 g ? portion ? laquelle ?). Nous avons retenu celui **pour 100 g**. Dire lequel est juste et sur quelle base.
+2. **« Jelbana » (n° 19 du tableau 1)** : l'image montre du yaourt alors que la réponse documentée désigne *jelbena = petits pois* ; non importé tant que le plat n'est pas clarifié.
+3. **Brik** (valeurs par pièce) et **thé à la menthe** (par 100 ml) : non importés (notre table est « pour 100 g »). Fournir le poids d'une pièce, ou la valeur pour 100 g.
+4. **Source précise** : « CIQUAL 2024 / Guide 2026 / tables tunisiennes » ne suffit pas ; indiquer pour chaque plat la ligne CIQUAL ou la **recette pesée** (la réponse documentée §2 demande de calculer les plats composés à partir d'une recette pesée, validée par une diététicienne). Une fois cela fait, passer le statut à *vérifié*.
+5. Les **images de plats semblent générées par IA** : ne pas les utiliser comme photos de référence ni comme jeu d'évaluation (donnée n°17 : vraies photos, avec consentement).
+**Retenu de la réponse documentée, à respecter dans l'application :** pas d'indice glycémique sans mesure ; 54 / 250 mg/dL / CV 36 % = paramètres **à valider** (pas de seuil universel d'hyperglycémie) ; pas de nombre de repas ni de glucides imposé ; Ramadan = information, jamais autorisation de jeûner ; ne pas écrire « selon le protocole tunisien » sans document officiel ; cadre légal (loi 2004-63, INPDP) et statut de dispositif médical à faire examiner avant toute donnée réelle.
+
 ## Comment nous remettre les données (aucune programmation)
 Remplir un **tableur** (Excel ou Google Sheets) avec les colonnes du **modèle CSV**, puis l'enregistrer en **CSV** et le donner à l'administrateur de l'application, qui le charge dans l'écran **Données médicales** : l'application indique ligne par ligne ce qui est refusé, et ce qui est accepté est utilisé tout de suite. Six modèles : **aliments** (valeurs pour 100 g + source), **analyses de labo** (unité, valeur de référence), **repères repas** (nombre de repas, glucides par repas, horaires), **annuaire des laboratoires**, **seuils glycémiques**, **pharmacies de garde**. Une ligne **sans source est refusée** (aliments, analyses, repères, seuils, pharmacies). Plusieurs valeurs dans une cellule (ex. téléphones) : les séparer par « | ».
 
